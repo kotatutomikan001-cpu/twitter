@@ -238,7 +238,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
   // 雑魚の発射
   for(const e of f.enemies){
     if(Math.random()<dt*1000/CFG.enemyFireMs/Math.max(1,f.enemies.length/8))
-      f.eBullets.push({x:e.x+e.dx,y:e.y+CFG.enemyR});
+      f.eBullets.push({x:e.x+e.dx,y:e.y+CFG.enemyR,vx:(Math.random()-0.5)*170,phase:Math.random()*6.28,wob:40+Math.random()*70});
   }
   // 自弾
   for(const b of f.bullets) b.y-=CFG.bulletSpeed*dt;
@@ -253,7 +253,12 @@ function stepField(f,dt,now,isCpu,cpuCfg){
   f.enemies=f.enemies.filter(e=>!e.dead);
   f.bullets=f.bullets.filter(b=>b.y>-10);
   // 敵弾
-  for(const b of f.eBullets) b.y+=CFG.enemyBulletSpeed*dt;
+  for(const b of f.eBullets){
+    b.y+=CFG.enemyBulletSpeed*(0.8+((b.phase*37)%10)/25)*dt;
+    b.x+=(b.vx||0)*dt+Math.sin(now/280+(b.phase||0))*(b.wob||0)*dt;
+    if(b.x<8){b.x=8;b.vx=Math.abs(b.vx||60);}
+    if(b.x>CFG.fieldW-8){b.x=CFG.fieldW-8;b.vx=-Math.abs(b.vx||60);}
+  }
   f.eBullets=f.eBullets.filter(b=>b.y<CFG.H+10);
   if(now>f.invincibleUntil){
     for(const b of f.eBullets){
