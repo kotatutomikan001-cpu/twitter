@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Xだぁ？今何つった？</title>
 <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   body{margin:0;font-family:"Hiragino Maru Gothic ProN","Yu Gothic",sans-serif;background:#0b1026;color:#fff;text-align:center}
@@ -29,9 +30,22 @@
   canvas{width:100%;border:2px solid #3b4a8f;border-radius:12px;background:linear-gradient(#101a3d,#1b2a5e 55%,#101a3d);touch-action:none;display:block}
   #overlay{font-size:18px;font-weight:bold;color:#ffd76a;min-height:26px;margin:8px 0}
   .small{font-size:12px;color:#9ab}
+
+  #titleScreen{position:fixed;inset:0;background:#05081c;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;padding:20px}
+  #titleLogo{font-family:"DotGothic16",sans-serif;font-size:min(13vw,84px);line-height:1.25;color:#ffd76a;text-shadow:4px 4px 0 #e05252,8px 8px 0 #2a3565;letter-spacing:2px}
+  #titleSub{font-family:"DotGothic16",sans-serif;font-size:min(5vw,24px);color:#8fe388;margin-top:14px;letter-spacing:4px}
+  #tapStart{font-family:"Press Start 2P",monospace;font-size:min(6vw,28px);color:#fff;margin-top:64px;animation:blink 1s steps(2) infinite}
+  @keyframes blink{50%{opacity:0}}
+  #titleCredit{font-family:"DotGothic16",sans-serif;color:#9ab;margin-top:36px;font-size:15px}
 </style>
 </head>
 <body>
+<div id="titleScreen">
+  <div id="titleLogo">Xだぁ？<br>今何つった？</div>
+  <div id="titleSub">- 雑魚送り込みシューティング -</div>
+  <div id="tapStart">TAP START</div>
+  <div id="titleCredit">© hiro-pon</div>
+</div>
 <div id="wrap">
   <h1>🛩 Xだぁ？今何つった？</h1>
   <button id="btnBgm" class="sub" style="max-width:220px;margin:4px auto">🔊 BGM ON</button>
@@ -350,9 +364,10 @@ function loop(t){
     if(keys.ArrowRight)G.my.shipX+=420*dt;
     G.my.shipX=clamp(G.my.shipX,34,CFG.fieldW-34);
     if((firing||keys[' '])&&now-G.lastFire>CFG.fireInterval){
-      G.lastFire=now; G.my.bullets.push({x:G.my.shipX,y:CFG.shipY-40});
+      G.lastFire=now; G.my.bullets.push({x:G.my.shipX,y:CFG.shipY-40});playSE('shoot');
     }
     const r=stepField(G.my,dt,now,false);
+    if(r.killed>0)playSE('explode');
     G.my.kills+=r.killed; G.attackBank+=r.killed;
     while(G.attackBank>=CFG.killsPerAttack){
       G.attackBank-=CFG.killsPerAttack;
@@ -362,6 +377,7 @@ function loop(t){
       setTimeout(()=>{if(!G.over)$('overlay').textContent='';},900);
     }
     if(r.hit){
+      playSE('hit');
       G.my.lives--; G.my.invincibleUntil=now+CFG.invincibleMs; updateHud();
       if(G.my.lives<=0){send({t:'result',win:true});endGame(false);}
     }
@@ -538,6 +554,40 @@ $('btnBgm').onclick=()=>{
   if(BGM.on)BGM.start(G.running?'game':'menu');
   else if(BGM.timer){clearInterval(BGM.timer);BGM.timer=null;}
 };
+
+
+/* ===== 効果音 ===== */
+function playSE(kind){
+  BGM.ensure(); if(!BGM.ctx)return;
+  const ctx=BGM.ctx,t=ctx.currentTime;
+  if(kind==='shoot'){
+    const o=ctx.createOscillator(),g=ctx.createGain();
+    o.type='square';o.frequency.setValueAtTime(880,t);
+    o.frequency.exponentialRampToValueAtTime(220,t+0.09);
+    g.gain.setValueAtTime(0.05,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.09);
+    o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+0.1);
+  }else if(kind==='explode'){
+    const len=ctx.sampleRate*0.18,buf=ctx.createBuffer(1,len,ctx.sampleRate),d=buf.getChannelData(0);
+    for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);
+    const src=ctx.createBufferSource();src.buffer=buf;
+    const g=ctx.createGain();g.gain.setValueAtTime(0.12,t);
+    g.gain.exponentialRampToValueAtTime(0.001,t+0.18);
+    const f=ctx.createBiquadFilter();f.type='lowpass';f.frequency.value=900;
+    src.connect(f).connect(g).connect(ctx.destination);src.start(t);
+  }else if(kind==='hit'){
+    const o=ctx.createOscillator(),g=ctx.createGain();
+    o.type='sawtooth';o.frequency.setValueAtTime(220,t);
+    o.frequency.exponentialRampToValueAtTime(55,t+0.35);
+    g.gain.setValueAtTime(0.12,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.35);
+    o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+0.36);
+  }
+}
+
+
+$('titleScreen').addEventListener('pointerdown',()=>{
+  $('titleScreen').style.display='none';
+  if(BGM.on)BGM.start('menu');
+});
 
 const roomParam=new URLSearchParams(location.search).get('room');
 if(roomParam)$('roomCode').value=roomParam;
