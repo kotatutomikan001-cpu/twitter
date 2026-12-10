@@ -56,7 +56,7 @@
         ・画面は左右二分割。左が自分の画面、右が相手の画面です<br>
         ・自分の画面では、雑魚の群れが弾を出しながらゆっくり迫ってきます<br>
         ・雑魚を5体倒すごとに、相手の画面へ雑魚が3体送り込まれます（相手も同じ）<br>
-        ・雑魚の弾に当たるか、雑魚が自機まで迫ると残機が減ります。残機が無くなったら負けです<br>
+        ・雑魚の弾に当たるか、雑魚が自機まで迫ると体力ゲージが減ります。ゲージが無くなると残機が1減り、残機が無くなったら負けです<br>
         ・雑魚を倒すと時々パワーアップが出ます。B=バリア（被弾を1回防ぐ）、3=3WAY（20秒）、O=オプション（20秒）<br>
         ・操作：横スワイプ／マウス左右で移動、タップ／クリックで発射（PCは←→＋スペースも可）
       </div>
@@ -116,7 +116,7 @@ const CFG = {
   cols:5, rows:3, enemyR:17,
   descend:9,            // 雑魚が迫る速さ px/秒
   swayAmp:26, swaySpeed:0.7,
-  enemyFireMs:2800,     // 雑魚1体あたりの発射間隔の目安
+  enemyFireMs:6500,     // 雑魚1体あたりの発射間隔の目安
   killsPerAttack:5,     // 何体倒すごとに相手へ送るか
   attackCount:3,        // 1回で送り込む雑魚の数
   rowIntervalMs:14000,  // 新しい列が補充される間隔
@@ -221,7 +221,7 @@ try{const saved=localStorage.getItem('shooting_enemy_img');if(saved)setEnemyImag
 
 /* ===== フィールド（各プレイヤーの画面） ===== */
 function makeField(){
-  const f={shipX:200,enemies:[],bullets:[],eBullets:[],particles:[],items:[],barrier:false,threeWayUntil:0,optionUntil:0,kills:0,lives:3,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
+  const f={shipX:200,enemies:[],bullets:[],eBullets:[],particles:[],items:[],barrier:false,threeWayUntil:0,optionUntil:0,kills:0,lives:3,hp:100,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
   for(let r=0;r<CFG.rows;r++) addRow(f,70+r*52);
   return f;
 }
@@ -303,6 +303,10 @@ function drawField(ctx,f,offsetX,acct,label){
   ctx.strokeStyle='#3b4a8f'; ctx.lineWidth=2; ctx.strokeRect(1,1,CFG.fieldW-2,CFG.H-2);
   ctx.fillStyle='rgba(255,255,255,.75)'; ctx.font='bold 15px sans-serif'; ctx.textAlign='left';
   ctx.fillText(label,10,22);
+  ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(90,10,CFG.fieldW-110,12);
+  ctx.fillStyle=(f.hp>50?'#5be388':f.hp>25?'#ffd76a':'#ff5b5b');
+  ctx.fillRect(92,12,(CFG.fieldW-114)*Math.max(0,(f.hp==null?100:f.hp))/100,8);
+  ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.strokeRect(90,10,CFG.fieldW-110,12);
   // 雑魚
   for(const e of f.enemies){
     const x=e.x+(e.dx||0);
@@ -355,13 +359,13 @@ function drawField(ctx,f,offsetX,acct,label){
   ctx.restore();
 }
 function snapshot(f){
-  return {shipX:Math.round(f.shipX),lives:f.lives,kills:f.kills,barrier:!!f.barrier,option:performance.now()<f.optionUntil,items:f.items.map(it=>[Math.round(it.x),Math.round(it.y),it.kind]),
+  return {shipX:Math.round(f.shipX),lives:f.lives,kills:f.kills,hp:f.hp,barrier:!!f.barrier,option:performance.now()<f.optionUntil,items:f.items.map(it=>[Math.round(it.x),Math.round(it.y),it.kind]),
     enemies:f.enemies.map(e=>[Math.round(e.x+(e.dx||0)),Math.round(e.y),e.attack?1:0]),
     bullets:f.bullets.map(b=>[Math.round(b.x),Math.round(b.y)]),
     eBullets:f.eBullets.map(b=>[Math.round(b.x),Math.round(b.y)])};
 }
 function fieldFromSnapshot(s){
-  return {shipX:s.shipX,lives:s.lives,kills:s.kills,invincibleUntil:0,particles:[],items:(s.items||[]).map(a=>({x:a[0],y:a[1],kind:a[2]})),barrier:!!s.barrier,optionUntil:s.option?performance.now()+1000:0,threeWayUntil:0,
+  return {shipX:s.shipX,lives:s.lives,kills:s.kills,hp:s.hp==null?100:s.hp,invincibleUntil:0,particles:[],items:(s.items||[]).map(a=>({x:a[0],y:a[1],kind:a[2]})),barrier:!!s.barrier,optionUntil:s.option?performance.now()+1000:0,threeWayUntil:0,
     enemies:s.enemies.map(a=>({x:a[0],y:a[1],dx:0,attack:!!a[2]})),
     bullets:s.bullets.map(a=>({x:a[0],y:a[1]})),
     eBullets:s.eBullets.map(a=>({x:a[0],y:a[1]}))};
@@ -443,7 +447,9 @@ function loop(t){
       setTimeout(()=>{if(!G.over)$('overlay').textContent='';},900);
     }else if(r.hit){
       playSE('hit');
-      G.my.lives--; G.my.invincibleUntil=now+CFG.invincibleMs; updateHud();
+      G.my.hp-=25; G.my.invincibleUntil=now+CFG.invincibleMs;
+      if(G.my.hp<=0){G.my.lives--;G.my.hp=100;}
+      updateHud();
       if(G.my.lives<=0){send({t:'result',win:true});endGame(false);}
     }
     if(G.mode==='cpu'){
@@ -468,7 +474,9 @@ function loop(t){
       if(cr.hit&&G.enemy.barrier){
         G.enemy.barrier=false;G.enemy.invincibleUntil=now+CFG.invincibleMs;
       }else if(cr.hit){
-        G.enemy.lives--;G.enemy.invincibleUntil=now+CFG.invincibleMs;updateHud();
+        G.enemy.hp-=25;G.enemy.invincibleUntil=now+CFG.invincibleMs;
+        if(G.enemy.hp<=0){G.enemy.lives--;G.enemy.hp=100;}
+        updateHud();
         if(G.enemy.lives<=0)endGame(true);
       }
     }else if(now-G.lastSync>CFG.syncMs){
