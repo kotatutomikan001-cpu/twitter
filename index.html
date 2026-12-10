@@ -157,7 +157,12 @@ function drawPreview(){
   drawShip(ctx,84,88,myAccount(),false);
   requestAnimationFrame(drawPreview);
 }
-$('acctName').addEventListener('input',()=>loadIcon(myAccount()));
+$('acctName').addEventListener('input',()=>{
+  loadIcon(myAccount());
+  try{localStorage.setItem('shooting_acct_name',$('acctName').value);}catch(e){}
+});
+try{const savedAcct=localStorage.getItem('shooting_acct_name');
+  if(savedAcct){$('acctName').value=savedAcct;loadIcon(myAccount());}}catch(e){}
 drawPreview();
 
 /* ===== 雑魚の画像（任意・正方形に自動切り取り） ===== */
