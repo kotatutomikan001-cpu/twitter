@@ -42,6 +42,12 @@
       </div>
       <canvas id="preview" width="168" height="168"></canvas>
       <div class="small">入力するとアイコン戦闘機のプレビューが出ます（取得できない場合は頭文字アイコン）</div>
+      <label>雑魚の画像（任意・自動で正方形に切り取ります）</label>
+      <div class="row">
+        <input type="file" id="enemyImgFile" accept="image/*" style="flex:2">
+        <button id="btnEnemyImgClear" class="sub" style="flex:1;margin:0">戻す</button>
+      </div>
+      <img id="enemyImgPreview" alt="" style="width:48px;height:48px;border-radius:8px;display:none;margin:6px auto">
       <label>残機数（被弾できる回数）</label>
       <select id="livesSel"><option value="1">1機</option><option value="3" selected>3機</option><option value="5">5機</option></select>
     </div>
@@ -154,6 +160,35 @@ function drawPreview(){
 $('acctName').addEventListener('input',()=>loadIcon(myAccount()));
 drawPreview();
 
+/* ===== 雑魚の画像（任意・正方形に自動切り取り） ===== */
+let enemyImg=new Image(), enemyImgReady=false;
+function setEnemyImage(dataUrl){
+  enemyImg=new Image();
+  enemyImg.onload=()=>{enemyImgReady=true;
+    const p=$('enemyImgPreview');p.src=dataUrl;p.style.display='block';};
+  enemyImg.src=dataUrl;
+  try{localStorage.setItem('shooting_enemy_img',dataUrl);}catch(e){}
+}
+$('enemyImgFile').addEventListener('change',ev=>{
+  const file=ev.target.files[0]; if(!file)return;
+  const url=URL.createObjectURL(file);
+  const img=new Image();
+  img.onload=()=>{
+    const side=Math.min(img.naturalWidth,img.naturalHeight);
+    const sx=(img.naturalWidth-side)/2, sy=(img.naturalHeight-side)/2;
+    const c=document.createElement('canvas'); c.width=c.height=128;
+    c.getContext('2d').drawImage(img,sx,sy,side,side,0,0,128,128);
+    URL.revokeObjectURL(url);
+    setEnemyImage(c.toDataURL('image/png'));
+  };
+  img.src=url;
+});
+$('btnEnemyImgClear').onclick=()=>{
+  enemyImgReady=false;$('enemyImgPreview').style.display='none';$('enemyImgFile').value='';
+  try{localStorage.removeItem('shooting_enemy_img');}catch(e){}
+};
+try{const saved=localStorage.getItem('shooting_enemy_img');if(saved)setEnemyImage(saved);}catch(e){}
+
 /* ===== フィールド（各プレイヤーの画面） ===== */
 function makeField(){
   const f={shipX:200,enemies:[],bullets:[],eBullets:[],kills:0,lives:3,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
@@ -215,12 +250,21 @@ function drawField(ctx,f,offsetX,acct,label){
   // 雑魚
   for(const e of f.enemies){
     const x=e.x+(e.dx||0);
-    ctx.fillStyle=e.attack?'#ff7b9c':'#8fe388';
-    ctx.beginPath(); ctx.arc(x,e.y,CFG.enemyR,0,Math.PI*2); ctx.fill();
-    ctx.fillStyle='#0b1026';
-    ctx.beginPath();ctx.arc(x-6,e.y-3,3,0,Math.PI*2);ctx.arc(x+6,e.y-3,3,0,Math.PI*2);ctx.fill();
-    ctx.strokeStyle='#0b1026';ctx.lineWidth=2;
-    ctx.beginPath();ctx.moveTo(x-7,e.y+7);ctx.lineTo(x+7,e.y+7);ctx.stroke();
+    if(enemyImgReady){
+      const sz=CFG.enemyR*2;
+      ctx.save();
+      ctx.beginPath();ctx.arc(x,e.y,CFG.enemyR,0,Math.PI*2);ctx.clip();
+      ctx.drawImage(enemyImg,x-CFG.enemyR,e.y-CFG.enemyR,sz,sz);
+      ctx.restore();
+      if(e.attack){ctx.strokeStyle='#ff7b9c';ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,e.y,CFG.enemyR,0,Math.PI*2);ctx.stroke();}
+    }else{
+      ctx.fillStyle=e.attack?'#ff7b9c':'#8fe388';
+      ctx.beginPath(); ctx.arc(x,e.y,CFG.enemyR,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#0b1026';
+      ctx.beginPath();ctx.arc(x-6,e.y-3,3,0,Math.PI*2);ctx.arc(x+6,e.y-3,3,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle='#0b1026';ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(x-7,e.y+7);ctx.lineTo(x+7,e.y+7);ctx.stroke();
+    }
   }
   ctx.fillStyle='#ffe27a';
   for(const b of f.bullets) ctx.fillRect(b.x-2,b.y-9,4,12);
