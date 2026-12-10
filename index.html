@@ -541,18 +541,34 @@ const BGM={ctx:null,on:true,mode:'menu',timer:null,step:0,
     if(this.step%4===0)this.playNote(n?n/2:0,0.4,'sine',0.06);
     this.step++;
   },
+  files:{title:'title_bgm.mp3',menu:'menu_bgm.mp3',game:'game_bgm.mp3'},
+  audio:null,fileOk:{},
   start(mode){
     this.mode=mode;this.ensure();
-    if(this.timer)clearInterval(this.timer);
-    this.timer=setInterval(()=>this.tick(),mode==='game'?175:340);
-  }
+    if(this.timer){clearInterval(this.timer);this.timer=null;}
+    if(this.audio){this.audio.pause();}
+    if(!this.on)return;
+    const src=this.files[mode]||this.files.menu;
+    const a=new Audio(src);a.loop=true;a.volume=0.55;this.audio=a;
+    a.play().then(()=>{this.fileOk[mode]=true;}).catch(()=>{
+      // ファイルが無い場合は生成BGMにフォールバック
+      if(this.timer)clearInterval(this.timer);
+      this.timer=setInterval(()=>this.tick(),mode==='game'?175:340);
+    });
+    a.onerror=()=>{
+      if(this.audio!==a)return;
+      if(this.timer)clearInterval(this.timer);
+      this.timer=setInterval(()=>this.tick(),mode==='game'?175:340);
+    };
+  },
+  stop(){if(this.timer){clearInterval(this.timer);this.timer=null;}if(this.audio)this.audio.pause();}
 };
 document.addEventListener('pointerdown',()=>{if(BGM.on&&!BGM.ctx)BGM.start(G.running?'game':'menu');},{once:false});
 $('btnBgm').onclick=()=>{
   BGM.on=!BGM.on;
   $('btnBgm').textContent=BGM.on?'🔊 BGM ON':'🔇 BGM OFF';
   if(BGM.on)BGM.start(G.running?'game':'menu');
-  else if(BGM.timer){clearInterval(BGM.timer);BGM.timer=null;}
+  else BGM.stop();
 };
 
 
@@ -584,7 +600,15 @@ function playSE(kind){
 }
 
 
+let titleTapped=false;
 $('titleScreen').addEventListener('pointerdown',()=>{
+  if(!titleTapped){
+    // ブラウザ仕様でタップ前は音が出せないため、1回目のタップでタイトル曲を開始
+    titleTapped=true;
+    if(BGM.on)BGM.start('title');
+    $('tapStart').textContent='TAP START';
+    return;
+  }
   $('titleScreen').style.display='none';
   if(BGM.on)BGM.start('menu');
 });
