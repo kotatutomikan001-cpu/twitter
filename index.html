@@ -34,7 +34,18 @@
 <body>
 <div id="wrap">
   <h1>🛩 Xだぁ？今何つった？</h1>
+  <button id="btnBgm" class="sub" style="max-width:220px;margin:4px auto">🔊 BGM ON</button>
   <div id="menu">
+    <div class="panel" style="text-align:left">
+      <div style="font-weight:bold;color:#ffd76a;margin-bottom:6px">📖 ルール</div>
+      <div class="small" style="font-size:14px;color:#dbe4ff;line-height:1.7">
+        ・画面は左右二分割。左が自分の画面、右が相手の画面です<br>
+        ・自分の画面では、雑魚の群れが弾を出しながらゆっくり迫ってきます<br>
+        ・雑魚を5体倒すごとに、相手の画面へ雑魚が3体送り込まれます（相手も同じ）<br>
+        ・雑魚の弾に当たるか、雑魚が自機まで迫ると残機が減ります。残機が無くなったら負けです<br>
+        ・操作：横スワイプ／マウス左右で移動、タップ／クリックで発射（PCは←→＋スペースも可）
+      </div>
+    </div>
     <div class="panel">
       <label>Twitterアカウント</label>
       <div class="row">
@@ -66,7 +77,6 @@
       <button id="btnCpu">🤖 CPUと対戦</button>
     </div>
     <div id="status"></div>
-    <div class="small">左が自分の画面、右が相手の画面。雑魚の群れを撃ち落とすと相手の画面に雑魚が送り込まれます。雑魚の弾に当たると残機が減ります。<br>操作：横スワイプ／マウス左右で移動、タップ／クリックで発射（PCは←→＋スペースも可）</div>
   </div>
 
   <div id="game">
@@ -317,6 +327,7 @@ function startGame(mode){
   $('menu').style.display='none';$('game').style.display='block';
   $('btnRematch').style.display='none';$('overlay').textContent='';
   updateHud();
+  if(BGM.on)BGM.start('game');
   requestAnimationFrame(loop);
 }
 function endGame(win,msg){
@@ -489,8 +500,45 @@ $('btnRematch').onclick=()=>{
 $('btnLeave').onclick=()=>{
   G.running=false;cleanupPeer();
   $('game').style.display='none';$('menu').style.display='block';
+  if(BGM.on)BGM.start('menu');
   $('btnCancel').style.display='none';setStatus('');
 };
+
+/* ===== BGM（WebAudio生成・メニュー／ゲーム中） ===== */
+const BGM={ctx:null,on:true,mode:'menu',timer:null,step:0,
+  menuNotes:[523,587,659,784,659,587,523,440,494,587,659,587,523,0,440,0],
+  gameNotes:[440,440,523,440,659,659,587,523,440,440,523,440,784,659,587,523],
+  ensure(){if(!this.ctx){try{this.ctx=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}
+    if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume();},
+  playNote(freq,dur,type,vol){
+    if(!freq||!this.ctx)return;
+    const t=this.ctx.currentTime,o=this.ctx.createOscillator(),g=this.ctx.createGain();
+    o.type=type;o.frequency.value=freq;
+    g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+    o.connect(g).connect(this.ctx.destination);o.start(t);o.stop(t+dur);
+  },
+  tick(){
+    if(!this.on||!this.ctx)return;
+    const notes=this.mode==='game'?this.gameNotes:this.menuNotes;
+    const n=notes[this.step%notes.length];
+    this.playNote(n,this.mode==='game'?0.16:0.34,this.mode==='game'?'square':'triangle',this.mode==='game'?0.045:0.07);
+    if(this.step%4===0)this.playNote(n?n/2:0,0.4,'sine',0.06);
+    this.step++;
+  },
+  start(mode){
+    this.mode=mode;this.ensure();
+    if(this.timer)clearInterval(this.timer);
+    this.timer=setInterval(()=>this.tick(),mode==='game'?175:340);
+  }
+};
+document.addEventListener('pointerdown',()=>{if(BGM.on&&!BGM.ctx)BGM.start(G.running?'game':'menu');},{once:false});
+$('btnBgm').onclick=()=>{
+  BGM.on=!BGM.on;
+  $('btnBgm').textContent=BGM.on?'🔊 BGM ON':'🔇 BGM OFF';
+  if(BGM.on)BGM.start(G.running?'game':'menu');
+  else if(BGM.timer){clearInterval(BGM.timer);BGM.timer=null;}
+};
+
 const roomParam=new URLSearchParams(location.search).get('room');
 if(roomParam)$('roomCode').value=roomParam;
 </script>
