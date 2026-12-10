@@ -221,7 +221,7 @@ try{const saved=localStorage.getItem('shooting_enemy_img');if(saved)setEnemyImag
 
 /* ===== フィールド（各プレイヤーの画面） ===== */
 function makeField(){
-  const f={shipX:200,enemies:[],bullets:[],eBullets:[],particles:[],items:(s.items||[]).map(a=>({x:a[0],y:a[1],kind:a[2]})),barrier:!!s.barrier,optionUntil:s.option?performance.now()+1000:0,threeWayUntil:0,items:[],barrier:false,threeWayUntil:0,optionUntil:0,kills:0,lives:3,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
+  const f={shipX:200,enemies:[],bullets:[],eBullets:[],particles:[],items:[],barrier:false,threeWayUntil:0,optionUntil:0,kills:0,lives:3,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
   for(let r=0;r<CFG.rows;r++) addRow(f,70+r*52);
   return f;
 }
@@ -361,7 +361,7 @@ function snapshot(f){
     eBullets:f.eBullets.map(b=>[Math.round(b.x),Math.round(b.y)])};
 }
 function fieldFromSnapshot(s){
-  return {shipX:s.shipX,lives:s.lives,kills:s.kills,invincibleUntil:0,particles:[],items:(s.items||[]).map(a=>({x:a[0],y:a[1],kind:a[2]})),barrier:!!s.barrier,optionUntil:s.option?performance.now()+1000:0,threeWayUntil:0,items:[],barrier:false,threeWayUntil:0,optionUntil:0,
+  return {shipX:s.shipX,lives:s.lives,kills:s.kills,invincibleUntil:0,particles:[],items:(s.items||[]).map(a=>({x:a[0],y:a[1],kind:a[2]})),barrier:!!s.barrier,optionUntil:s.option?performance.now()+1000:0,threeWayUntil:0,
     enemies:s.enemies.map(a=>({x:a[0],y:a[1],dx:0,attack:!!a[2]})),
     bullets:s.bullets.map(a=>({x:a[0],y:a[1]})),
     eBullets:s.eBullets.map(a=>({x:a[0],y:a[1]}))};
