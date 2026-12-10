@@ -120,9 +120,14 @@ function loadIcon(acct){
   const img = new Image();
   img.crossOrigin = 'anonymous';
   const entry = {img, ok:false};
+  let retries = 0;
   img.onload = () => { entry.ok = true; };
-  img.onerror = () => { entry.ok = false; };
-  img.src = url;
+  img.onerror = () => {
+    entry.ok = false;
+    if(retries++ < 2) setTimeout(() => { img.src = url + '&r=' + retries; }, 3000);
+  };
+  // 入力途中の名前で取得APIの回数制限を使い切らないよう、少し待ってから取得する
+  setTimeout(() => { img.src = url; }, 600);
   iconCache[url] = entry;
   return entry;
 }
