@@ -293,7 +293,10 @@ function stepField(f,dt,now,isCpu,cpuCfg){
   for(const p of f.particles){p.t+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=220*dt;}
   f.particles=f.particles.filter(p=>p.t<p.life);
   // 列の補充
-  if(now-f.lastRow>CFG.rowIntervalMs && f.enemies.length<CFG.cols*5){
+  if(f.enemies.length<CFG.cols*2){
+    // 画面から敵がいなくならないよう、少なくなったらすぐ補充
+    addRow(f,46); f.lastRow=now;
+  }else if(now-f.lastRow>CFG.rowIntervalMs && f.enemies.length<CFG.cols*5){
     f.lastRow=now; addRow(f,46);
   }
   return {killed,hit};
