@@ -39,7 +39,7 @@
       <label>アカウント種別</label>
       <div class="row">
         <select id="acctType"><option value="x">Twitter</option><option value="youtube">YouTube</option></select>
-        <input id="acctName" placeholder="アカウント名（@なし可）" maxlength="40">
+        <input id="acctName" placeholder="アカウント名／@ハンドル／URL貼り付け可" maxlength="40">
       </div>
       <canvas id="preview" width="168" height="168"></canvas>
       <div class="small">入力するとアイコン戦闘機のプレビューが出ます（取得できない場合は頭文字アイコン）</div>
@@ -102,7 +102,10 @@ const clamp01 = v => Math.max(0.06, Math.min(0.94, v));
 /* ===== アカウント／アイコン ===== */
 function myAccount(){
   const type = $('acctType').value;
-  const name = $('acctName').value.trim().replace(/^@/, '') || 'あなた';
+  let name = $('acctName').value.trim();
+  const urlMatch = name.match(/(?:youtube\.com\/(?:@|channel\/)|twitter\.com\/|x\.com\/)([A-Za-z0-9_\-\.]+)/);
+  if(urlMatch) name = urlMatch[1];
+  name = name.replace(/^@/, '').replace(/\s+/g, '') || 'あなた';
   return {type, name};
 }
 function iconUrl(acct){
