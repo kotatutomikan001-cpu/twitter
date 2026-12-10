@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Xだぁ？今何つった？</title>
+<script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font-family:"Hiragino Maru Gothic ProN","Yu Gothic",sans-serif;background:#0b1026;color:#fff;text-align:center}
+  #wrap{max-width:440px;margin:0 auto;padding:10px}
+  h1{font-size:20px;margin:8px 0}
+  .panel{background:#171f42;border:2px solid #3b4a8f;border-radius:14px;padding:14px;margin:10px 0}
+  label{display:block;font-size:13px;margin:8px 0 4px;color:#bcd}
+  input,select{width:100%;padding:10px;border-radius:8px;border:2px solid #3b4a8f;background:#0b1026;color:#fff;font-size:16px;text-align:center}
+  .row{display:flex;gap:8px}.row>*{flex:1}
+  button{width:100%;padding:12px;margin:6px 0;border:none;border-radius:10px;background:#3b6fe0;color:#fff;font-size:16px;font-weight:bold;cursor:pointer}
+  button:active{transform:scale(.98)}button:disabled{opacity:.45}
+  button.sub{background:#2a3565}button.warn{background:#8f3b3b}
+  #preview{width:84px;height:84px;margin:6px auto}
+  #status{min-height:22px;color:#ffd76a;font-size:14px;margin:6px 0}
+  #game{display:none}
+  #hud{display:flex;justify-content:space-between;align-items:center;font-size:14px;padding:4px 2px}
+  .hudSide{display:flex;align-items:center;gap:6px;min-width:0}
+  .hudSide img{width:28px;height:28px;border-radius:50%;background:#334}
+  .hudName{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lives{color:#ff7b9c;letter-spacing:2px}
+  canvas{width:100%;border:2px solid #3b4a8f;border-radius:12px;background:linear-gradient(#101a3d,#1b2a5e 55%,#101a3d);touch-action:none;display:block}
+  #overlay{font-size:18px;font-weight:bold;color:#ffd76a;min-height:26px;margin:8px 0}
+  .small{font-size:12px;color:#9ab}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <h1>🛩 Xだぁ？今何つった？</h1>
+
+  <div id="menu">
+    <div class="panel">
+      <label>アカウント種別</label>
+      <div class="row">
+        <select id="acctType"><option value="x">Twitter</option><option value="youtube">YouTube</option></select>
+        <input id="acctName" placeholder="アカウント名（@なし可）" maxlength="40">
+      </div>
+      <canvas id="preview" width="168" height="168"></canvas>
+      <div class="small">入力するとアイコン戦闘機のプレビューが出ます（取得できない場合は頭文字アイコン）</div>
+      <label>残機数</label>
+      <select id="livesSel"><option value="1">1機</option><option value="3" selected>3機</option><option value="5">5機</option></select>
+    </div>
+
+    <div class="panel">
+      <button id="btnRandom">🌐 ランダムマッチング</button>
+      <div class="row">
+        <input id="roomCode" placeholder="部屋番号（例:1234）" maxlength="12">
+        <button id="btnRoom" style="flex:1.2">部屋に入る</button>
+      </div>
+      <button id="btnInvite" class="sub">招待リンクをコピー</button>
+      <button id="btnCancel" class="warn" style="display:none">キャンセル</button>
+    </div>
+
+    <div class="panel">
+      <label>CPUの強さ</label>
+      <select id="cpuLevel"><option value="easy">よわい</option><option value="normal" selected>ふつう</option><option value="hard">つよい</option></select>
+      <button id="btnCpu">🤖 CPUと対戦</button>
+    </div>
+    <div id="status"></div>
+    <div class="small">操作：横スワイプ／マウス左右で移動、タップ／クリックで発射（PCは←→＋スペースも可）</div>
+  </div>
+
+  <div id="game">
+    <div id="hud">
+      <div class="hudSide"><img id="hudEnemyIcon" alt=""><span class="hudName" id="hudEnemyName">相手</span><span class="lives" id="hudEnemyLives"></span></div>
+      <div class="hudSide"><span class="lives" id="hudMyLives"></span><span class="hudName" id="hudMyName">あなた</span><img id="hudMyIcon" alt=""></div>
+    </div>
+    <canvas id="cv" width="400" height="640"></canvas>
+    <div id="overlay"></div>
+    <button id="btnRematch" style="display:none">もう一度対戦</button>
+    <button id="btnLeave" class="sub">やめる（メニューへ）</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ===== 調整用定数 ===== */
+const CFG = {
+  W: 400, H: 640,          // 論理画面サイズ
+  myY: 560, enemyY: 80,    // 自機・相手機のY位置
+  shipR: 26,               // 機体の当たり半径
+  bulletSpeed: 520,        // 弾速 px/秒
+  fireInterval: 260,       // 連射間隔 ms
+  invincibleMs: 1500,      // 被弾後の無敵時間
+  moveLerp: 0.35,          // 自機移動の追従の速さ
+  syncMs: 50,              // 位置同期の間隔
+  cpu: { // CPU難易度
+    easy:   {speed:0.55, fireMs:1100, aim:0.35},
+    normal: {speed:0.9,  fireMs:800,  aim:0.6},
+    hard:   {speed:1.3,  fireMs:550,  aim:0.85},
+  },
+};
+const $ = id => document.getElementById(id);
+const clamp01 = v => Math.max(0.06, Math.min(0.94, v));
+
+/* ===== アカウント／アイコン ===== */
+function myAccount(){
+  const type = $('acctType').value;
+  const name = $('acctName').value.trim().replace(/^@/, '') || 'あなた';
+  return {type, name};
+}
+function iconUrl(acct){
+  if(!acct || !acct.name || acct.name === 'あなた' || acct.name === 'CPU') return null;
+  return 'https://unavatar.io/' + acct.type + '/' + encodeURIComponent(acct.name) + '?fallback=false';
+}
+const iconCache = {};
+function loadIcon(acct){
+  const url = iconUrl(acct);
+  if(!url) return null;
+  if(iconCache[url]) return iconCache[url];
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  const entry = {img, ok:false};
+  img.onload = () => { entry.ok = true; };
+  img.onerror = () => { entry.ok = false; };
+  img.src = url;
+  iconCache[url] = entry;
+  return entry;
+}
+function initialOf(acct){ return (acct && acct.name ? acct.name[0] : '?').toUpperCase(); }
+function colorOf(acct){
+  let h = 0; const s = (acct && acct.name) || '?';
+  for(const c of s) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return 'hsl(' + h + ',70%,55%)';
+}
+
+/* 戦闘機を描く（dir: -1=上向き自機 / 1=下向き相手機） */
+function drawShip(ctx, x, y, dir, acct, blink){
+  if(blink && Math.floor(performance.now() / 120) % 2 === 0) ctx.globalAlpha = 0.3;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1, dir === -1 ? 1 : -1);
+  // 翼・機体シルエット
+  ctx.fillStyle = '#c8d4f2';
+  ctx.strokeStyle = '#5a6ea8'; ctx.lineWidth = 2;
+  ctx.beginPath(); // 主翼
+  ctx.moveTo(0, -6); ctx.lineTo(-44, 22); ctx.lineTo(-40, 30); ctx.lineTo(-12, 22);
+  ctx.lineTo(12, 22); ctx.lineTo(40, 30); ctx.lineTo(44, 22); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.beginPath(); // 胴体＋機首
+  ctx.moveTo(0, -38); ctx.quadraticCurveTo(10, -14, 9, 16); ctx.lineTo(14, 32);
+  ctx.lineTo(4, 26); ctx.lineTo(-4, 26); ctx.lineTo(-14, 32); ctx.lineTo(-9, 16);
+  ctx.quadraticCurveTo(-10, -14, 0, -38); ctx.closePath();
+  ctx.fillStyle = '#e8eefc'; ctx.fill(); ctx.stroke();
+  // アイコン（丸切り抜き）
+  const entry = loadIcon(acct);
+  ctx.save();
+  ctx.beginPath(); ctx.arc(0, -2, 17, 0, Math.PI * 2); ctx.clip();
+  if(entry && entry.ok){
+    ctx.drawImage(entry.img, -17, -19, 34, 34);
+  } else {
+    ctx.fillStyle = colorOf(acct); ctx.fillRect(-17, -19, 34, 34);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(initialOf(acct), 0, -1);
+  }
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(0, -2, 17, 0, Math.PI * 2);
+  ctx.strokeStyle = '#ffd76a'; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+/* プレビュー */
+function drawPreview(){
+  const c = $('preview'), ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  drawShip(ctx, 84, 88, -1, myAccount(), false);
+  requestAnimationFrame(drawPreview);
+}
+$('acctName').addEventListener('input', () => loadIcon(myAccount()));
+$('acctType').addEventListener('change', () => loadIcon(myAccount()));
+drawPreview();
+
+/* ===== ゲーム状態 ===== */
+const G = {
+  mode: null,            // 'cpu' | 'online'
+  running: false, over: false,
+  myX: 0.5, myTargetX: 0.5, enemyX: 0.5, // 0..1（enemyXは相手自身の座標、表示は反転）
+  myLives: 3, enemyLives: 3, livesMax: 3,
+  myInvUntil: 0, enemyInvUntil: 0,
+  bullets: [],           // {x(px), y(px), vy, mine}
+  effects: [],           // {x,y,until}
+  lastFire: -9999, cpuNextFire: 0, cpuTargetX: 0.5,
+  me: null, enemy: null,
+  rematchMine: false, rematchTheirs: false,
+};
+let peer = null, conn = null, isHost = false, matching = false;
+
+function setStatus(t){ $('status').textContent = t || ''; }
+function setOverlay(t){ $('overlay').textContent = t || ''; }
+function livesText(n){ return '♥'.repeat(Math.max(0, n)); }
+function updateHud(){
+  $('hudMyName').textContent = G.me ? G.me.name : 'あなた';
+  $('hudEnemyName').textContent = G.enemy ? G.enemy.name : '相手';
+  $('hudMyLives').textContent = livesText(G.myLives);
+  $('hudEnemyLives').textContent = livesText(G.enemyLives);
+  const mi = iconUrl(G.me), ei = iconUrl(G.enemy);
+  $('hudMyIcon').src = mi || ''; $('hudEnemyIcon').src = ei || '';
+  $('hudMyIcon').style.visibility = mi ? 'visible' : 'hidden';
+  $('hudEnemyIcon').style.visibility = ei ? 'visible' : 'hidden';
+}
+
+function startGame(mode){
+  G.mode = mode; G.running = true; G.over = false;
+  G.myX = G.myTargetX = G.enemyX = 0.5;
+  G.myLives = G.enemyLives = G.livesMax;
+  G.bullets = []; G.effects = [];
+  G.myInvUntil = G.enemyInvUntil = 0;
+  G.rematchMine = G.rematchTheirs = false;
+  $('menu').style.display = 'none';
+  $('game').style.display = 'block';
+  $('btnRematch').style.display = 'none';
+  setOverlay('');
+  updateHud();
+}
+function endGame(win){
+  G.over = true; G.running = false;
+  setOverlay(win === null ? '引き分け！' : win ? '🎉 あなたの勝ち！' : '💥 あなたの負け…');
+  $('btnRematch').style.display = 'block';
+  $('btnRematch').textContent = 'もう一度対戦';
+  $('btnRematch').disabled = false;
+}
+function leaveGame(){
+  cleanupPeer();
+  G.running = false; G.mode = null;
+  $('game').style.display = 'none';
+  $('menu').style.display = 'block';
+  setStatus('');
+}
+$('btnLeave').onclick = leaveGame;
+
+/* ===== 射撃・被弾 ===== */
+function fireMine(){
+  const now = performance.now();
+  if(!G.running || now - G.lastFire < CFG.fireInterval) return;
+  G.lastFire = now;
+  G.bullets.push({x: G.myX * CFG.W, y: CFG.myY, vy: -CFG.bulletSpeed, mine: true});
+  if(G.mode === 'online') send({type: 'shot', x: G.myX});
+}
+function spawnEnemyBullet(enemyOwnX){
+  // 相手座標→自分の画面では左右反転
+  G.bullets.push({x: (1 - enemyOwnX) * CFG.W, y: CFG.enemyY, vy: CFG.bulletSpeed, mine: false});
+}
+function explode(x, y){ G.effects.push({x, y, until: performance.now() + 450}); }
+
+function onEnemyHit(){ // 自分の弾が相手に当たった（撃った側判定）
+  const now = performance.now();
+  if(now < G.enemyInvUntil || G.over) return;
+  G.enemyInvUntil = now + CFG.invincibleMs;
+  G.enemyLives--;
+  explode((1 - G.enemyX) * CFG.W, CFG.enemyY);
+  updateHud();
+  if(G.mode === 'online') send({type: 'hit', enemyLives: G.enemyLives});
+  if(G.enemyLives <= 0) endGame(true);
+}
+function onMyHit(fromRemote, reportedLives){ // 自分が被弾
+  const now = performance.now();
+  if(G.over) return;
+  if(!fromRemote && now < G.myInvUntil) return;
+  G.myInvUntil = now + CFG.invincibleMs;
+  G.myLives = (typeof reportedLives === 'number') ? reportedLives : G.myLives - 1;
+  explode(G.myX * CFG.W, CFG.myY);
+  updateHud();
+  if(G.myLives <= 0) endGame(false);
+}
+
+/* ===== メインループ ===== */
+let lastT = performance.now(), lastSync = 0;
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  if($('game').style.display === 'none') return;
+  const ctx = $('cv').getContext('2d');
+  ctx.clearRect(0, 0, CFG.W, CFG.H);
+  // 星空っぽい背景
+  ctx.fillStyle = 'rgba(255,255,255,.5)';
+  for(let i = 0; i < 40; i++){
+    const sx = (i * 97) % CFG.W, sy = ((i * 61) + now / 30) % CFG.H;
+    ctx.fillRect(sx, sy, 2, 2);
+  }
+  if(G.running){
+    // 自機移動
+    G.myX += (G.myTargetX - G.myX) * Math.min(1, CFG.moveLerp + dt * 6);
+    if(G.mode === 'cpu') cpuUpdate(now, dt);
+    // 位置同期
+    if(G.mode === 'online' && now - lastSync > CFG.syncMs){
+      lastSync = now; send({type: 'pos', x: G.myX});
+    }
+    // 弾
+    G.bullets = G.bullets.filter(b => {
+      b.y += b.vy * dt;
+      if(b.y < -20 || b.y > CFG.H + 20) return false;
+      if(b.mine){
+        const ex = (1 - G.enemyX) * CFG.W;
+        if(Math.abs(b.x - ex) < CFG.shipR && Math.abs(b.y - CFG.enemyY) < CFG.shipR){
+          onEnemyHit(); return false;
+        }
+      } else if(G.mode === 'cpu'){
+        if(Math.abs(b.x - G.myX * CFG.W) < CFG.shipR && Math.abs(b.y - CFG.myY) < CFG.shipR){
+          onMyHit(false); return false;
+        }
+      }
+      return true;
+    });
+  }
+  // 描画：相手（奥・上向き反転）→弾→自機（手前）
+  drawShip(ctx, (1 - G.enemyX) * CFG.W, CFG.enemyY, 1, G.enemy, now < G.enemyInvUntil);
+  for(const b of G.bullets){
+    ctx.fillStyle = b.mine ? '#ffd76a' : '#ff7b9c';
+    ctx.beginPath(); ctx.ellipse(b.x, b.y, 4, 10, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  drawShip(ctx, G.myX * CFG.W, CFG.myY, -1, G.me, now < G.myInvUntil);
+  G.effects = G.effects.filter(e => now < e.until);
+  for(const e of G.effects){
+    ctx.font = '44px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('💥', e.x, e.y + 14);
+  }
+}
+requestAnimationFrame(loop);
+
+/* ===== CPU ===== */
+function cpuUpdate(now, dt){
+  const lv = CFG.cpu[$('cpuLevel').value] || CFG.cpu.normal;
+  // 自機の弾を避けつつ、たまに自機を狙って移動
+  const danger = G.bullets.find(b => b.mine && b.y < CFG.H * 0.45);
+  if(danger && Math.random() < lv.aim){
+    G.cpuTargetX = clamp01(1 - danger.x / CFG.W + (Math.random() < .5 ? -0.22 : 0.22));
+  } else if(Math.random() < 0.02){
+    // 自機の真正面（相手座標では反転）へ移動して狙う。誤差は難易度次第
+    G.cpuTargetX = clamp01((1 - G.myX) + (Math.random() - 0.5) * (1.1 - lv.aim));
+  }
+  const dx = G.cpuTargetX - G.enemyX;
+  G.enemyX += Math.sign(dx) * Math.min(Math.abs(dx), lv.speed * dt * 0.55);
+  if(now >= G.cpuNextFire){
+    G.cpuNextFire = now + lv.fireMs * (0.7 + Math.random() * 0.6);
+    // 弾は必ずCPU機の中心から出る
+    spawnEnemyBullet(G.enemyX);
+  }
+}
+$('btnCpu').onclick = () => {
+  G.me = myAccount(); loadIcon(G.me);
+  G.enemy = {type: 'cpu', name: 'CPU'};
+  G.livesMax = parseInt($('livesSel').value, 10);
+  startGame('cpu');
+};
+
+/* ===== 操作 ===== */
+const cv = $('cv');
+function pointerX(e){
+  const r = cv.getBoundingClientRect();
+  const cx = (e.touches ? e.touches[0].clientX : e.clientX);
+  return clamp01((cx - r.left) / r.width);
+}
+let dragStartX = null, dragStartTarget = 0.5;
+cv.addEventListener('pointerdown', e => {
+  if(e.pointerType === 'mouse'){ G.myTargetX = pointerX(e); G.myX = G.myTargetX; }
+  else { dragStartX = pointerX(e); dragStartTarget = G.myTargetX; }
+  fireMine();
+});
+cv.addEventListener('pointermove', e => {
+  if(e.pointerType === 'mouse'){ G.myTargetX = pointerX(e); }
+  else if(dragStartX !== null){ G.myTargetX = clamp01(dragStartTarget + (pointerX(e) - dragStartX)); }
+});
+cv.addEventListener('pointerup', () => { dragStartX = null; });
+cv.addEventListener('pointercancel', () => { dragStartX = null; });
+cv.addEventListener('touchmove', e => { e.preventDefault(); }, {passive: false});
+const keys = {};
+addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if(e.key === ' '){ e.preventDefault(); fireMine(); }
+});
+addEventListener('keyup', e => keys[e.key] = false);
+setInterval(() => {
+  if(!G.running) return;
+  if(keys['ArrowLeft']) G.myTargetX = clamp01(G.myTargetX - 0.03);
+  if(keys['ArrowRight']) G.myTargetX = clamp01(G.myTargetX + 0.03);
+}, 30);
+
+/* ===== オンライン（PeerJS） ===== */
+function send(obj){ if(conn && conn.open) conn.send(obj); }
+function cleanupPeer(){
+  matching = false;
+  try{ if(conn) conn.close(); }catch(e){}
+  try{ if(peer) peer.destroy(); }catch(e){}
+  conn = null; peer = null; isHost = false;
+  $('btnCancel').style.display = 'none';
+  $('btnRandom').disabled = $('btnRoom').disabled = false;
+}
+$('btnCancel').onclick = () => { cleanupPeer(); setStatus('キャンセルしました'); };
+
+function onConn(c){
+  conn = c;
+  conn.on('data', onData);
+  conn.on('close', () => {
+    if(G.mode === 'online' && !G.over){
+      setOverlay('相手が切断しました');
+      G.running = false;
+      $('btnRematch').style.display = 'none';
+    }
+    conn = null;
+  });
+  conn.on('open', () => {
+    matching = false;
+    $('btnCancel').style.display = 'none';
+    send({type: 'hello', acct: G.me, lives: G.livesMax});
+  });
+}
+function onData(d){
+  if(!d || !d.type) return;
+  switch(d.type){
+    case 'hello':
+      G.enemy = d.acct; loadIcon(G.enemy);
+      if(!isHost && d.lives) G.livesMax = d.lives; // 残機はホスト設定
+      if(G.mode !== 'online' || $('game').style.display === 'none') startGame('online');
+      updateHud();
+      break;
+    case 'pos': G.enemyX = clamp01(d.x); break;
+    case 'shot': spawnEnemyBullet(d.x); break;
+    case 'hit': onMyHit(true, d.enemyLives); break;
+    case 'full':
+      setStatus('その部屋は満員です');
+      cleanupPeer();
+      break;
+    case 'rematch':
+      G.rematchTheirs = true;
+      if(G.rematchMine) doRematch();
+      else { $('btnRematch').textContent = '相手が再戦希望！同意して再戦'; }
+      break;
+  }
+}
+function doRematch(){
+  G.rematchMine = G.rematchTheirs = false;
+  startGame(G.mode);
+}
+$('btnRematch').onclick = () => {
+  if(G.mode === 'cpu'){ doRematch(); return; }
+  G.rematchMine = true;
+  send({type: 'rematch'});
+  if(G.rematchTheirs) doRematch();
+  else { $('btnRematch').textContent = '相手の同意待ち…'; $('btnRematch').disabled = true; }
+};
+
+/* ホストとして待つ（部屋番号／ランダム共用） */
+function hostWait(hostId, waitingMsg){
+  isHost = true; matching = true;
+  peer = new Peer(hostId, {debug: 1});
+  peer.on('open', () => setStatus(waitingMsg));
+  peer.on('connection', c => {
+    if(conn){ // 3人目は満員
+      c.on('open', () => { c.send({type: 'full'}); setTimeout(() => c.close(), 300); });
+      return;
+    }
+    onConn(c);
+  });
+  peer.on('error', err => {
+    if(err.type === 'unavailable-id' && matching){
+      // 先客がいる＝ゲストとして接続（部屋番号方式／ランダム方式共通）
+      try{ peer.destroy(); }catch(e){}
+      joinAsGuest(hostId);
+    } else {
+      setStatus('接続エラー: ' + err.type);
+      cleanupPeer();
+    }
+  });
+}
+function joinAsGuest(hostId){
+  isHost = false; matching = true;
+  peer = new Peer({debug: 1});
+  peer.on('open', () => {
+    const c = peer.connect(hostId, {reliable: true});
+    onConn(c);
+    setTimeout(() => {
+      if(matching && (!conn || !conn.open)){
+        setStatus('相手が見つかりません。もう一度お試しください');
+        cleanupPeer();
+      }
+    }, 8000);
+  });
+  peer.on('error', err => {
+    if(err.type === 'peer-unavailable'){
+      setStatus('相手が見つかりません。もう一度お試しください');
+    } else setStatus('接続エラー: ' + err.type);
+    cleanupPeer();
+  });
+}
+function beginOnline(){
+  if(typeof Peer === 'undefined'){ setStatus('オンライン機能の読み込みに失敗しました。再読み込みしてね'); return false; }
+  cleanupPeer();
+  G.me = myAccount(); loadIcon(G.me);
+  G.enemy = null;
+  G.livesMax = parseInt($('livesSel').value, 10);
+  $('btnCancel').style.display = 'block';
+  $('btnRandom').disabled = $('btnRoom').disabled = true;
+  return true;
+}
+$('btnRoom').onclick = () => {
+  const code = $('roomCode').value.trim();
+  if(!code){ setStatus('部屋番号を入力してください'); return; }
+  if(!beginOnline()) return;
+  setStatus('部屋 ' + code + ' に入っています…');
+  hostWait('utsuro-shooting-room-' + code, '部屋 ' + code + ' で相手を待っています…');
+};
+$('btnRandom').onclick = () => {
+  if(!beginOnline()) return;
+  setStatus('対戦相手を探しています…');
+  hostWait('utsuro-shooting-lobby-v1', '対戦相手を探しています…（待機中）');
+};
+$('btnInvite').onclick = async () => {
+  const code = $('roomCode').value.trim();
+  if(!code){ setStatus('先に部屋番号を入力してください'); return; }
+  const url = location.origin + location.pathname + '?room=' + encodeURIComponent(code);
+  try{ await navigator.clipboard.writeText(url); setStatus('招待リンクをコピーしました'); }
+  catch(e){ setStatus(url); }
+};
+/* 招待リンクで開いたら部屋番号を自動入力 */
+(function(){
+  const room = new URLSearchParams(location.search).get('room');
+  if(room) $('roomCode').value = room;
+})();
+</script>
+</body>
+</html>
