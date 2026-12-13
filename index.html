@@ -55,7 +55,7 @@
       <div class="small" style="font-size:14px;color:#dbe4ff;line-height:1.7">
         ・画面は左右二分割。左が自分の画面、右が相手の画面です<br>
         ・自分の画面では、雑魚の群れが弾を出しながらゆっくり迫ってきます<br>
-        ・雑魚を5体倒すごとに、相手の画面へ雑魚が3体送り込まれます（相手も同じ）<br>
+        ・雑魚を5体倒すごとに、相手の画面へ雑魚が5体送り込まれます（相手も同じ）<br>
         ・雑魚の弾に当たるか、雑魚が自機まで迫ると体力ゲージが減ります。ゲージが無くなると残機が1減り、残機が無くなったら負けです<br>
         ・雑魚を倒すと時々パワーアップが出ます。B=バリア（被弾を1回防ぐ）、3=3WAY（20秒）、O=オプション（20秒）<br>
         ・操作：スワイプ／マウスで上下左右に移動、タップ／クリックで発射（PCは←→＋スペースも可）
@@ -116,9 +116,9 @@ const CFG = {
   cols:5, rows:3, enemyR:17,
   descend:9,            // 雑魚が迫る速さ px/秒
   swayAmp:26, swaySpeed:0.7,
-  enemyFireMs:6500,     // 雑魚1体あたりの発射間隔の目安
+  enemyFireMs:4500,     // 雑魚1体あたりの発射間隔の目安
   killsPerAttack:5,     // 何体倒すごとに相手へ送るか
-  attackCount:3,        // 1回で送り込む雑魚の数
+  attackCount:5,        // 1回で送り込む雑魚の数
   rowIntervalMs:14000,  // 新しい列が補充される間隔
   cpu:{ easy:{speed:150,fireMs:650,aim:0.4}, normal:{speed:230,fireMs:450,aim:0.65}, hard:{speed:320,fireMs:300,aim:0.9} },
 };
@@ -191,13 +191,16 @@ try{const savedAcct=localStorage.getItem('shooting_acct_name');
 drawPreview();
 
 /* ===== 雑魚の画像（任意・正方形に自動切り取り） ===== */
-let enemyImg=new Image(), enemyImgReady=false;
+let enemyImg=new Image(), enemyImgReady=false, enemyImgData=null;
+let peerEnemyImg=new Image(), peerEnemyImgReady=false;
+function setPeerEnemyImage(dataUrl){peerEnemyImgReady=false;if(!dataUrl)return;peerEnemyImg=new Image();peerEnemyImg.onload=()=>{peerEnemyImgReady=true;};peerEnemyImg.src=dataUrl;}
 function setEnemyImage(dataUrl){
   enemyImg=new Image();
   enemyImg.onload=()=>{enemyImgReady=true;
     const p=$('enemyImgPreview');p.src=dataUrl;p.style.display='block';};
-  enemyImg.src=dataUrl;
+  enemyImg.src=dataUrl; enemyImgData=dataUrl;
   try{localStorage.setItem('shooting_enemy_img',dataUrl);}catch(e){}
+  try{if(G.conn&&G.conn.open)send({t:'enemyImg',img:dataUrl});}catch(e){}
 }
 $('enemyImgFile').addEventListener('change',ev=>{
   const file=ev.target.files[0]; if(!file)return;
@@ -214,14 +217,15 @@ $('enemyImgFile').addEventListener('change',ev=>{
   img.src=url;
 });
 $('btnEnemyImgClear').onclick=()=>{
-  enemyImgReady=false;$('enemyImgPreview').style.display='none';$('enemyImgFile').value='';
+  enemyImgReady=false;enemyImgData=null;$('enemyImgPreview').style.display='none';
+  try{if(G.conn&&G.conn.open)send({t:'enemyImg',img:null});}catch(e){}$('enemyImgFile').value='';
   try{localStorage.removeItem('shooting_enemy_img');}catch(e){}
 };
 try{const saved=localStorage.getItem('shooting_enemy_img');if(saved)setEnemyImage(saved);}catch(e){}
 
 /* ===== フィールド（各プレイヤーの画面） ===== */
 function makeField(){
-  const f={shipX:200,shipY:CFG.shipY,enemies:[],bullets:[],eBullets:[],particles:[],items:[],barrier:false,threeWayUntil:0,optionUntil:0,kills:0,lives:3,hp:100,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
+  const f={shipX:200,shipY:CFG.shipY,enemies:[],bullets:[],eBullets:[],particles:[],items:[],barrier:false,threeWayUntil:0,optionUntil:0,opt:[{x:148,y:CFG.shipY+6,vx:0,vy:0},{x:252,y:CFG.shipY+6,vx:0,vy:0}],kills:0,lives:3,hp:100,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
   for(let r=0;r<CFG.rows;r++) addRow(f,70+r*52);
   return f;
 }
@@ -234,6 +238,11 @@ function addAttackEnemies(f,n){
 /* 1フィールドを進める。戻り値: このtickで倒した数と被弾したか */
 function stepField(f,dt,now,isCpu,cpuCfg){
   let killed=0, hit=false;
+  // オプション: 紐でつながれたように遅れてついてくる
+  if(f.opt)for(let i=0;i<2;i++){const o=f.opt[i],tx=f.shipX+(i?52:-52),ty=f.shipY+6;
+    o.vx+=(tx-o.x)*22*dt; o.vy+=(ty-o.y)*22*dt;
+    o.vx*=Math.pow(0.02,dt); o.vy*=Math.pow(0.02,dt);
+    o.x+=o.vx*dt; o.y+=o.vy*dt;}
   const sway=Math.sin(now/1000*CFG.swaySpeed+f.swayPhase)*CFG.swayAmp;
   for(const e of f.enemies){ e.y+=CFG.descend*dt; e.dx=sway; }
   // 雑魚の発射
@@ -299,7 +308,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
   }
   return {killed,hit};
 }
-function drawField(ctx,f,offsetX,acct,label){
+function drawField(ctx,f,offsetX,acct,label,img,imgReady){
   ctx.save(); ctx.translate(offsetX,0);
   ctx.strokeStyle='#3b4a8f'; ctx.lineWidth=2; ctx.strokeRect(1,1,CFG.fieldW-2,CFG.H-2);
   ctx.fillStyle='rgba(255,255,255,.75)'; ctx.font='bold 15px sans-serif'; ctx.textAlign='left';
@@ -311,11 +320,11 @@ function drawField(ctx,f,offsetX,acct,label){
   // 雑魚
   for(const e of f.enemies){
     const x=e.x+(e.dx||0);
-    if(enemyImgReady){
+    if(imgReady){
       const sz=CFG.enemyR*2;
       ctx.save();
       ctx.beginPath();ctx.arc(x,e.y,CFG.enemyR,0,Math.PI*2);ctx.clip();
-      ctx.drawImage(enemyImg,x-CFG.enemyR,e.y-CFG.enemyR,sz,sz);
+      ctx.drawImage(img,x-CFG.enemyR,e.y-CFG.enemyR,sz,sz);
       ctx.restore();
       if(e.attack){ctx.strokeStyle='#ff7b9c';ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,e.y,CFG.enemyR,0,Math.PI*2);ctx.stroke();}
     }else{
@@ -345,11 +354,13 @@ function drawField(ctx,f,offsetX,acct,label){
     ctx.fillStyle='#0b1026';ctx.font='bold 15px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
     ctx.fillText(st[1],it.x,it.y+1);
   }
-  if(performance.now()<(f.optionUntil||0)){
-    for(const ox of [-52,52]){
+  if(performance.now()<(f.optionUntil||0)&&f.opt){
+    for(const o of f.opt){
+      ctx.strokeStyle='rgba(200,212,242,.55)';ctx.lineWidth=1.5;
+      ctx.beginPath();ctx.moveTo(f.shipX,f.shipY+6);ctx.lineTo(o.x,o.y);ctx.stroke();
       ctx.fillStyle='#c8d4f2';ctx.strokeStyle='#5a6ea8';ctx.lineWidth=2;
-      ctx.beginPath();ctx.arc(f.shipX+ox,f.shipY+6,13,0,Math.PI*2);ctx.fill();ctx.stroke();
-      ctx.fillStyle='#ffd76a';ctx.beginPath();ctx.arc(f.shipX+ox,f.shipY+6,6,0,Math.PI*2);ctx.fill();
+      ctx.beginPath();ctx.arc(o.x,o.y,13,0,Math.PI*2);ctx.fill();ctx.stroke();
+      ctx.fillStyle='#ffd76a';ctx.beginPath();ctx.arc(o.x,o.y,6,0,Math.PI*2);ctx.fill();
     }
   }
   drawShip(ctx,f.shipX,f.shipY,acct,performance.now()<f.invincibleUntil);
@@ -360,13 +371,13 @@ function drawField(ctx,f,offsetX,acct,label){
   ctx.restore();
 }
 function snapshot(f){
-  return {shipX:Math.round(f.shipX),shipY:Math.round(f.shipY),lives:f.lives,kills:f.kills,hp:f.hp,barrier:!!f.barrier,option:performance.now()<f.optionUntil,items:f.items.map(it=>[Math.round(it.x),Math.round(it.y),it.kind]),
+  return {shipX:Math.round(f.shipX),shipY:Math.round(f.shipY),lives:f.lives,kills:f.kills,hp:f.hp,barrier:!!f.barrier,option:performance.now()<f.optionUntil,opt:f.opt?f.opt.map(o=>[Math.round(o.x),Math.round(o.y)]):null,items:f.items.map(it=>[Math.round(it.x),Math.round(it.y),it.kind]),
     enemies:f.enemies.map(e=>[Math.round(e.x+(e.dx||0)),Math.round(e.y),e.attack?1:0]),
     bullets:f.bullets.map(b=>[Math.round(b.x),Math.round(b.y)]),
     eBullets:f.eBullets.map(b=>[Math.round(b.x),Math.round(b.y)])};
 }
 function fieldFromSnapshot(s){
-  return {shipX:s.shipX,shipY:s.shipY==null?CFG.shipY:s.shipY,lives:s.lives,kills:s.kills,hp:s.hp==null?100:s.hp,invincibleUntil:0,particles:[],items:(s.items||[]).map(a=>({x:a[0],y:a[1],kind:a[2]})),barrier:!!s.barrier,optionUntil:s.option?performance.now()+1000:0,threeWayUntil:0,
+  return {shipX:s.shipX,shipY:s.shipY==null?CFG.shipY:s.shipY,lives:s.lives,kills:s.kills,hp:s.hp==null?100:s.hp,invincibleUntil:0,particles:[],items:(s.items||[]).map(a=>({x:a[0],y:a[1],kind:a[2]})),barrier:!!s.barrier,optionUntil:s.option?performance.now()+1000:0,opt:s.opt?s.opt.map(a=>({x:a[0],y:a[1],vx:0,vy:0})):[{x:s.shipX-52,y:s.shipY+6,vx:0,vy:0},{x:s.shipX+52,y:s.shipY+6,vx:0,vy:0}],threeWayUntil:0,
     enemies:s.enemies.map(a=>({x:a[0],y:a[1],dx:0,attack:!!a[2]})),
     bullets:s.bullets.map(a=>({x:a[0],y:a[1]})),
     eBullets:s.eBullets.map(a=>({x:a[0],y:a[1]}))};
@@ -432,8 +443,8 @@ function loop(t){
         G.my.bullets.push({x:G.my.shipX+14,y:G.my.shipY-34,vx:150});
       }
       if(now<G.my.optionUntil){
-        G.my.bullets.push({x:G.my.shipX-52,y:G.my.shipY-16});
-        G.my.bullets.push({x:G.my.shipX+52,y:G.my.shipY-16});
+        G.my.bullets.push({x:G.my.opt[0].x,y:G.my.opt[0].y-22});
+        G.my.bullets.push({x:G.my.opt[1].x,y:G.my.opt[1].y-22});
       }
     }
     const r=stepField(G.my,dt,now,false);
@@ -489,7 +500,7 @@ function loop(t){
       if(now-G.cpuLastFire>cfg.fireMs){G.cpuLastFire=now;
         G.enemy.bullets.push({x:G.enemy.shipX,y:G.enemy.shipY-40});
         if(now<G.enemy.threeWayUntil){G.enemy.bullets.push({x:G.enemy.shipX-14,y:G.enemy.shipY-34,vx:-150});G.enemy.bullets.push({x:G.enemy.shipX+14,y:G.enemy.shipY-34,vx:150});}
-        if(now<G.enemy.optionUntil){G.enemy.bullets.push({x:G.enemy.shipX-52,y:G.enemy.shipY-16});G.enemy.bullets.push({x:G.enemy.shipX+52,y:G.enemy.shipY-16});}
+        if(now<G.enemy.optionUntil){G.enemy.bullets.push({x:G.enemy.opt[0].x,y:G.enemy.opt[0].y-22});G.enemy.bullets.push({x:G.enemy.opt[1].x,y:G.enemy.opt[1].y-22});}
       }
       const cr=stepField(G.enemy,dt,now,true,cfg);
       G.enemy.kills+=cr.killed; G.cpuAttackBank+=cr.killed;
@@ -508,9 +519,9 @@ function loop(t){
   }
   // 描画
   ctx.clearRect(0,0,CFG.W,CFG.H);
-  drawField(ctx,G.my,0,G.myAcct,'自分の画面');
+  drawField(ctx,G.my,0,G.myAcct,'自分の画面',enemyImg,enemyImgReady);
   const ef=G.mode==='online'&&G.enemySnap?fieldFromSnapshot(G.enemySnap):G.enemy;
-  drawField(ctx,ef,CFG.fieldW,G.enemyAcct,'相手の画面');
+  drawField(ctx,ef,CFG.fieldW,G.enemyAcct,'相手の画面',G.mode==='online'?peerEnemyImg:enemyImg,G.mode==='online'?peerEnemyImgReady:enemyImgReady);
   if(G.running)requestAnimationFrame(loop);
 }
 
@@ -537,15 +548,16 @@ window.addEventListener('keyup',e=>{keys[e.key]=false;});
 function setupConn(conn){
   G.conn=conn;
   conn.on('open',()=>{
-    send({t:'hello',acct:G.myAcct,lives:G.lives});
+    send({t:'hello',acct:G.myAcct,lives:G.lives,img:enemyImgData});
     setStatus('接続しました。相手を待っています…');
   });
   conn.on('data',d=>{
     if(d.t==='hello'){
-      G.enemyAcct=d.acct;
+      G.enemyAcct=d.acct; setPeerEnemyImage(d.img||null);
       if(!G.isHost)G.lives=d.lives;
       startGame('online');
-    }else if(d.t==='snap'){G.enemySnap=d.s;updateHud();}
+    }else if(d.t==='enemyImg'){setPeerEnemyImage(d.img||null);}
+    else if(d.t==='snap'){G.enemySnap=d.s;updateHud();}
     else if(d.t==='attack'){if(G.my)addAttackEnemies(G.my,d.n||CFG.attackCount);}
     else if(d.t==='result'){endGame(!d.win);}
     else if(d.t==='rematch'){
