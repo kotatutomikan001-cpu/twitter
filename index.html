@@ -192,8 +192,9 @@ drawPreview();
 
 /* ===== 雑魚の画像（任意・正方形に自動切り取り） ===== */
 let enemyImg=new Image(), enemyImgReady=false, enemyImgData=null;
-let peerEnemyImg=new Image(), peerEnemyImgReady=false;
-function setPeerEnemyImage(dataUrl){peerEnemyImgReady=false;if(!dataUrl)return;peerEnemyImg=new Image();peerEnemyImg.onload=()=>{peerEnemyImgReady=true;};peerEnemyImg.src=dataUrl;}
+let peerEnemyImg=new Image(), peerEnemyImgReady=false, peerEnemyImgData=null;
+let specImgL=new Image(),specImgLReady=false,specImgR=new Image(),specImgRReady=false;
+function setPeerEnemyImage(dataUrl){peerEnemyImgReady=false;peerEnemyImgData=dataUrl||null;if(!dataUrl)return;peerEnemyImg=new Image();peerEnemyImg.onload=()=>{peerEnemyImgReady=true;};peerEnemyImg.src=dataUrl;}
 function setEnemyImage(dataUrl){
   enemyImg=new Image();
   enemyImg.onload=()=>{enemyImgReady=true;
@@ -386,7 +387,7 @@ function fieldFromSnapshot(s){
 /* ===== ゲーム状態 ===== */
 const G={mode:null,running:false,over:false,my:null,enemy:null,enemySnap:null,
   myAcct:null,enemyAcct:null,lives:3,peer:null,conn:null,isHost:false,
-  lastFire:0,lastSync:0,cpuLevel:'normal',cpuLastFire:0,attackBank:0,cpuAttackBank:0,rematchMine:false,rematchTheirs:false};
+  lastFire:0,lastSync:0,cpuLevel:'normal',cpuLastFire:0,attackBank:0,cpuAttackBank:0,rematchMine:false,rematchTheirs:false,specConns:[],isSpectator:false,specLeft:null,specRight:null};
 const cv=$('cv'),ctx=cv.getContext('2d');
 let keys={},pointerX=null,pointerY=null,lastTouchX=null,lastTouchY=null,firing=false;
 
@@ -395,8 +396,8 @@ function hearts(n){return '♥'.repeat(Math.max(0,n));}
 function updateHud(){
   $('hudMyName').textContent=G.myAcct?G.myAcct.name:'あなた';
   $('hudEnemyName').textContent=G.enemyAcct?G.enemyAcct.name:'相手';
-  $('hudMyLives').textContent=hearts(G.my?G.my.lives:G.lives);
-  const el=G.mode==='online'&&G.enemySnap?G.enemySnap.lives:(G.enemy?G.enemy.lives:G.lives);
+  $('hudMyLives').textContent=hearts(G.isSpectator&&G.specLeft?G.specLeft.lives:(G.my?G.my.lives:G.lives));
+  const el=G.isSpectator&&G.specRight?G.specRight.lives:(G.mode==='online'&&G.enemySnap?G.enemySnap.lives:(G.enemy?G.enemy.lives:G.lives));
   $('hudEnemyLives').textContent=hearts(el);
   const mi=iconUrl(G.myAcct),ei=iconUrl(G.enemyAcct);
   if(mi)$('hudMyIcon').src=mi; if(ei)$('hudEnemyIcon').src=ei;
@@ -415,7 +416,7 @@ function startGame(mode){
 function endGame(win,msg){
   if(G.over)return; G.over=true;G.running=false;
   $('overlay').textContent=msg||(win?'🎉 勝ち！':'💥 負け…');
-  $('btnRematch').style.display='block';
+  $('btnRematch').style.display=G.isSpectator?'none':'block';
   updateHud();
 }
 function send(obj){if(G.conn&&G.conn.open)G.conn.send(obj);}
@@ -425,7 +426,7 @@ function loop(t){
   if(!G.running&&!G.over)return;
   const dt=Math.min(0.05,(t-lastT)/1000||0.016); lastT=t;
   const now=performance.now();
-  if(G.running){
+  if(G.running&&!G.isSpectator){
     // 自機移動
     if(pointerX!==null) G.my.shipX+=(pointerX-G.my.shipX)*0.4;
     if(pointerY!==null) G.my.shipY+=(pointerY-G.my.shipY)*0.4;
@@ -515,13 +516,20 @@ function loop(t){
       }
     }else if(now-G.lastSync>CFG.syncMs){
       G.lastSync=now; send({t:'snap',s:snapshot(G.my)});
+      if(G.isHost&&G.specConns.length){const sp={t:'spec',left:snapshot(G.my),right:G.enemySnap,la:G.myAcct,ra:G.enemyAcct,limg:enemyImgData,rimg:peerEnemyImgData};
+        G.specConns=G.specConns.filter(c=>c.open); for(const c of G.specConns)c.send(sp);}
     }
   }
   // 描画
   ctx.clearRect(0,0,CFG.W,CFG.H);
-  drawField(ctx,G.my,0,G.myAcct,'自分の画面',enemyImg,enemyImgReady);
-  const ef=G.mode==='online'&&G.enemySnap?fieldFromSnapshot(G.enemySnap):G.enemy;
-  drawField(ctx,ef,CFG.fieldW,G.enemyAcct,'相手の画面',G.mode==='online'?peerEnemyImg:enemyImg,G.mode==='online'?peerEnemyImgReady:enemyImgReady);
+  if(G.isSpectator){
+    if(G.specLeft)drawField(ctx,fieldFromSnapshot(G.specLeft),0,G.myAcct,'観戦中',specImgL,specImgLReady);
+    if(G.specRight)drawField(ctx,fieldFromSnapshot(G.specRight),CFG.fieldW,G.enemyAcct,'観戦中',specImgR,specImgRReady);
+  }else{
+    drawField(ctx,G.my,0,G.myAcct,'自分の画面',enemyImg,enemyImgReady);
+    const ef=G.mode==='online'&&G.enemySnap?fieldFromSnapshot(G.enemySnap):G.enemy;
+    drawField(ctx,ef,CFG.fieldW,G.enemyAcct,'相手の画面',G.mode==='online'?peerEnemyImg:enemyImg,G.mode==='online'?peerEnemyImgReady:enemyImgReady);
+  }
   if(G.running)requestAnimationFrame(loop);
 }
 
@@ -546,13 +554,27 @@ window.addEventListener('keyup',e=>{keys[e.key]=false;});
 
 /* ===== オンライン ===== */
 function setupConn(conn){
+  if(G.isHost&&G.conn&&G.conn.open){
+    // 3人目以降は観戦者
+    G.specConns.push(conn);
+    conn.on('open',()=>conn.send({t:'specHello'}));
+    conn.on('close',()=>{G.specConns=G.specConns.filter(c=>c!==conn);});
+    return;
+  }
   G.conn=conn;
   conn.on('open',()=>{
     send({t:'hello',acct:G.myAcct,lives:G.lives,img:enemyImgData});
     setStatus('接続しました。相手を待っています…');
   });
   conn.on('data',d=>{
-    if(d.t==='hello'){
+    if(d.t==='specHello'||d.t==='spec'){
+      if(!G.isSpectator){G.isSpectator=true;G.mode='online';startGame('online');G.isSpectator=true;$('overlay').textContent='👀 観戦中';$('btnRematch').style.display='none';}
+      if(d.t==='spec'){G.specLeft=d.left;G.specRight=d.right;G.myAcct=d.la;G.enemyAcct=d.ra;
+        if(d.limg&&specImgL.src!==d.limg){specImgL=new Image();specImgL.onload=()=>specImgLReady=true;specImgL.src=d.limg;}
+        if(d.rimg&&specImgR.src!==d.rimg){specImgR=new Image();specImgR.onload=()=>specImgRReady=true;specImgR.src=d.rimg;}
+        if(!d.limg)specImgLReady=false; if(!d.rimg)specImgRReady=false;
+        updateHud();}
+    }else if(d.t==='hello'){
       G.enemyAcct=d.acct; setPeerEnemyImage(d.img||null);
       if(!G.isHost)G.lives=d.lives;
       startGame('online');
