@@ -18,7 +18,8 @@
   .row{display:flex;gap:8px}.row>*{flex:1}
   button{width:100%;padding:12px;margin:6px 0;border:none;border-radius:10px;background:#3b6fe0;color:#fff;font-size:16px;font-weight:bold;cursor:pointer}
   button:active{transform:scale(.98)}button:disabled{opacity:.45}
-  button.sub{background:#2a3565}button.warn{background:#8f3b3b}
+  button.sub{background:#2a3565}
+  .padFocus{outline:3px solid #ffd76a!important;outline-offset:2px}button.warn{background:#8f3b3b}
   #preview{width:84px;height:84px;margin:6px auto}
   #status{min-height:22px;color:#ffd76a;font-size:14px;margin:6px 0}
   #game{display:none}
@@ -43,7 +44,7 @@
 <div id="titleScreen">
   <div id="titleLogo">Xだぁ？<br>今何つった？</div>
   <div id="titleSub">- 雑魚送り込みシューティング -</div>
-  <div id="tapStart">TAP START</div>
+  <div id="tapStart">PRESS START</div>
   <div id="titleCredit">© hiro-pon</div>
 </div>
 <div id="wrap">
@@ -589,6 +590,43 @@ cv.addEventListener('pointermove',ev=>{
 window.addEventListener('pointerup',()=>{firing=false;lastTouchX=null;lastTouchY=null;});
 window.addEventListener('keydown',e=>{keys[e.key]=true;if(e.key===' '||e.key.startsWith('Arrow'))e.preventDefault();});
 window.addEventListener('keyup',e=>{keys[e.key]=false;});
+
+
+/* ===== ゲームパッド（タイトル／メニュー操作） ===== */
+let padMenuIdx=0,padPrev={};
+function padMenuItems(){
+  const root=$('game').style.display==='block'?$('game'):$('wrap');
+  return [...root.querySelectorAll('button,select')].filter(el=>el.offsetParent!==null&&!el.disabled);
+}
+function padMenuLoop(){
+  requestAnimationFrame(padMenuLoop);
+  const pad=readPad(); if(!pad)return;
+  const btn=i=>!!(pad.buttons[i]&&pad.buttons[i].pressed);
+  const edge=(k,v)=>{const e=v&&!padPrev[k];padPrev[k]=v;return e;};
+  const aEdge=edge('a',btn(0));
+  const startEdge=edge('start',btn(9));
+  const upEdge=edge('up',btn(12)||(pad.axes[1]||0)<-0.6);
+  const dnEdge=edge('dn',btn(13)||(pad.axes[1]||0)>0.6);
+  const lfEdge=edge('lf',btn(14)||(pad.axes[0]||0)<-0.6);
+  const rtEdge=edge('rt',btn(15)||(pad.axes[0]||0)>0.6);
+  if($('titleScreen').style.display!=='none'){
+    if(aEdge||startEdge)$('titleScreen').dispatchEvent(new PointerEvent('pointerdown'));
+    return;
+  }
+  if(G.running)return;
+  const items=padMenuItems(); if(!items.length)return;
+  padMenuIdx=Math.max(0,Math.min(items.length-1,padMenuIdx));
+  if(upEdge)padMenuIdx=(padMenuIdx-1+items.length)%items.length;
+  if(dnEdge)padMenuIdx=(padMenuIdx+1)%items.length;
+  items.forEach((el,i)=>el.classList.toggle('padFocus',i===padMenuIdx));
+  const cur=items[padMenuIdx];
+  if(cur.tagName==='SELECT'&&(lfEdge||rtEdge||aEdge)){
+    const n=cur.options.length;
+    cur.selectedIndex=(cur.selectedIndex+(lfEdge?-1:1)+n)%n;
+    cur.dispatchEvent(new Event('change'));
+  }else if(aEdge&&cur.tagName==='BUTTON')cur.click();
+}
+requestAnimationFrame(padMenuLoop);
 
 /* ===== オンライン ===== */
 function setupConn(conn){
