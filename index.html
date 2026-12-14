@@ -457,7 +457,7 @@ function startGame(mode){
   G.mode=mode;G.running=true;G.over=false;G.rematchMine=G.rematchTheirs=false;
   G.my=makeField();G.my.lives=G.lives;G.my.lastRow=performance.now();
   G.enemy=makeField();G.enemy.lives=G.lives;G.enemy.lastRow=performance.now();
-  G.enemySnap=null;G.attackBank=0;G.cpuAttackBank=0;
+  G.enemySnap=null;G.attackBank=0;G.cpuAttackBank=0;pointerX=null;pointerY=null;firing=false;keys={};
   $('menu').style.display='none';$('game').style.display='block';
   $('btnRematch').style.display='none';$('overlay').textContent='';
   if(G.isHost&&G.specConns.length){G.specConns=G.specConns.filter(c=>c.open);
@@ -501,6 +501,7 @@ function loop(t){
     // 自機移動
     if(pointerX!==null) G.my.shipX+=(pointerX-G.my.shipX)*0.4;
     if(pointerY!==null) G.my.shipY+=(pointerY-G.my.shipY)*0.4;
+    if(keys.ArrowLeft||keys.ArrowRight||keys.ArrowUp||keys.ArrowDown){pointerX=null;pointerY=null;}
     if(keys.ArrowLeft)G.my.shipX-=420*dt;
     if(keys.ArrowRight)G.my.shipX+=420*dt;
     if(keys.ArrowUp)G.my.shipY-=420*dt;
@@ -511,6 +512,7 @@ function loop(t){
       let px=dz(pad.axes[0]||0), py=dz(pad.axes[1]||0);
       const btn=i=>pad.buttons[i]&&pad.buttons[i].pressed;
       if(btn(14))px=-1; if(btn(15))px=1; if(btn(12))py=-1; if(btn(13))py=1;
+      if(px||py){pointerX=null;pointerY=null;}
       G.my.shipX+=px*460*dt; G.my.shipY+=py*460*dt;
       padFire=btn(0)||btn(2)||btn(5)||btn(7);
     }
