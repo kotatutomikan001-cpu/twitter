@@ -275,7 +275,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
       if(dx*dx+dy*dy<(CFG.enemyR+4)*(CFG.enemyR+4)){e.dead=true;if(!b.laser)b.y=-999;killed++;
         for(let i=0;i<16;i++){const a=Math.random()*6.28,sp=40+Math.random()*160;
           f.particles.push({x:e.x+e.dx,y:e.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:0.45+Math.random()*0.3,t:0});}
-        if(Math.random()<0.06){
+        if(Math.random()<0.015&&f.items.length<4){
           const kinds=['barrier','3way','option','laser'];
           f.items.push({x:e.x+e.dx,y:e.y,kind:kinds[Math.floor(Math.random()*kinds.length)]});
         }
@@ -531,11 +531,8 @@ function loop(t){
       $('overlay').textContent='雑魚を送り込んだ！';
       setTimeout(()=>{if(!G.over)$('overlay').textContent='';},900);
     }
-    if(r.hit&&G.my.barrier){
-      G.my.barrier=false;G.my.invincibleUntil=now+CFG.invincibleMs;
-      $('overlay').textContent='バリアが守った！';
-      setTimeout(()=>{if(!G.over)$('overlay').textContent='';},900);
-    }else if(r.hit){
+    // バリアは前方の2球で敵弾を止めるだけ。横・後ろや接触の被弾は防がない
+    if(r.hit){
       playSE('hit');
       G.my.hp-=25; G.my.invincibleUntil=now+CFG.invincibleMs;
       if(G.my.hp<=0){G.my.lives--;G.my.hp=100;}
