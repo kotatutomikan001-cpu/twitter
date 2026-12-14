@@ -232,10 +232,11 @@ function makeField(){
   return f;
 }
 function addRow(f,y){
+  if(f.enemies.length>=35)return;
   for(let c=0;c<CFG.cols;c++) f.enemies.push({x:60+c*70,y:y,seed:Math.random()*6});
 }
 function addAttackEnemies(f,n){
-  for(let i=0;i<n;i++) f.enemies.push({x:50+Math.random()*300,y:36-Math.random()*30,seed:Math.random()*6,attack:true});
+  for(let i=0;i<n&&f.enemies.length<45;i++) f.enemies.push({x:50+Math.random()*300,y:36-Math.random()*30,seed:Math.random()*6,attack:true});
 }
 /* 1フィールドを進める。戻り値: このtickで倒した数と被弾したか */
 function stepField(f,dt,now,isCpu,cpuCfg){
@@ -273,7 +274,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
         dy=e.y< b.y-len ? (b.y-len)-e.y : (e.y>b.y+6 ? e.y-(b.y+6) : 0);}
       else dy=b.y-e.y;
       if(dx*dx+dy*dy<(CFG.enemyR+4)*(CFG.enemyR+4)){e.dead=true;if(!b.laser)b.y=-999;killed++;
-        for(let i=0;i<16;i++){const a=Math.random()*6.28,sp=40+Math.random()*160;
+        for(let i=0;i<6;i++){const a=Math.random()*6.28,sp=40+Math.random()*160;
           f.particles.push({x:e.x+e.dx,y:e.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:0.45+Math.random()*0.3,t:0});}
         f.sinceItem=(f.sinceItem||0)+1;
         if((Math.random()<0.04||f.sinceItem>=20)&&f.items.length<4){
