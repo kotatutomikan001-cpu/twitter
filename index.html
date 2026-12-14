@@ -281,10 +281,18 @@ function stepField(f,dt,now,isCpu,cpuCfg){
       const dx=b.x-f.shipX, dy=b.y-f.shipY;
       if(dx*dx+dy*dy<CFG.shipR*CFG.shipR){hit=true;b.y=9999;break;}
     }
-    if(!hit) for(const e of f.enemies){
-      if(e.y>f.shipY-30){hit=true;e.y=f.shipY-90;break;}
+  }
+  // 雑魚との接触（横位置が合った時だけ）と、画面下まで迫られた時の被弾。
+  // 縦に動けるようになったので、自機より下にいるだけの雑魚では被弾しない。
+  for(const e of f.enemies){
+    const dx=(e.x+(e.dx||0))-f.shipX;
+    if(Math.abs(dx)<44&&e.y>f.shipY-34&&e.y<f.shipY+34){
+      e.dead=true; if(now>f.invincibleUntil)hit=true;
+    }else if(e.y>CFG.H-24){
+      e.dead=true; if(now>f.invincibleUntil)hit=true;
     }
   }
+  f.enemies=f.enemies.filter(e=>!e.dead);
   f.eBullets=f.eBullets.filter(b=>b.y<CFG.H+10&&b.x>-10&&b.x<CFG.fieldW+10);
   for(const it of f.items) it.y+=130*dt;
   f.items=f.items.filter(it=>{
@@ -409,6 +417,8 @@ function startGame(mode){
   G.enemySnap=null;G.attackBank=0;G.cpuAttackBank=0;
   $('menu').style.display='none';$('game').style.display='block';
   $('btnRematch').style.display='none';$('overlay').textContent='';
+  if(G.isHost&&G.specConns.length){G.specConns=G.specConns.filter(c=>c.open);
+    for(const c of G.specConns)c.send({t:'specStart'});}
   updateHud();
   if(BGM.on)BGM.start('game');
   requestAnimationFrame(loop);
@@ -417,6 +427,12 @@ function endGame(win,msg){
   if(G.over)return; G.over=true;G.running=false;
   $('overlay').textContent=msg||(win?'🎉 勝ち！':'💥 負け…');
   $('btnRematch').style.display=G.isSpectator?'none':'block';
+  // 観戦者にも結果を伝える（左=ホスト側が勝ったかどうか）
+  if(G.isHost&&G.specConns.length){
+    const winner=win?(G.myAcct?G.myAcct.name:'左'):(G.enemyAcct?G.enemyAcct.name:'右');
+    G.specConns=G.specConns.filter(c=>c.open);
+    for(const c of G.specConns)c.send({t:'specResult',winner:winner});
+  }
   updateHud();
 }
 function send(obj){if(G.conn&&G.conn.open)G.conn.send(obj);}
@@ -480,8 +496,10 @@ function loop(t){
         G.enemy.shipX+=clamp(d,-cfg.speed*dt,cfg.speed*dt);
       }
       // CPU: 縦にも動く（目標Yを時々変えて上下に移動、敵弾が近いと避ける、アイテムがあれば取りに行く）
+      // 一番下の雑魚より上へ行き過ぎると下の雑魚を撃てなくなるので、目標Yの下限をその少し下に置く
+      const cpuFloorY=target?Math.min(CFG.H-70,target.y+100):200;
       if(!G.cpuTargetY||Math.abs(G.cpuTargetY-G.enemy.shipY)<12||Math.random()<dt*0.25)
-        G.cpuTargetY=200+Math.random()*(CFG.H-260);
+        G.cpuTargetY=cpuFloorY+Math.random()*Math.max(10,(CFG.H-60)-cpuFloorY);
       let ty=G.cpuTargetY;
       for(const b of G.enemy.eBullets){
         if(Math.abs(b.x-G.enemy.shipX)<46&&b.y<G.enemy.shipY&&G.enemy.shipY-b.y<150){
@@ -516,8 +534,13 @@ function loop(t){
       }
     }else if(now-G.lastSync>CFG.syncMs){
       G.lastSync=now; send({t:'snap',s:snapshot(G.my)});
-      if(G.isHost&&G.specConns.length){const sp={t:'spec',left:snapshot(G.my),right:G.enemySnap,la:G.myAcct,ra:G.enemyAcct,limg:enemyImgData,rimg:peerEnemyImgData};
-        G.specConns=G.specConns.filter(c=>c.open); for(const c of G.specConns)c.send(sp);}
+      if(G.isHost&&G.specConns.length){const sp={t:'spec',left:snapshot(G.my),right:G.enemySnap,la:G.myAcct,ra:G.enemyAcct};
+        // 敵キャラ画像は変わった時だけ送る（毎回送ると観戦側が重くなる）
+        G.specConns=G.specConns.filter(c=>c.open);
+        for(const c of G.specConns){const m=Object.assign({},sp);
+          if(c._limg!==enemyImgData){m.limg=enemyImgData;c._limg=enemyImgData;}
+          if(c._rimg!==peerEnemyImgData){m.rimg=peerEnemyImgData;c._rimg=peerEnemyImgData;}
+          c.send(m);}}
     }
   }
   // 描画
@@ -567,12 +590,13 @@ function setupConn(conn){
     setStatus('接続しました。相手を待っています…');
   });
   conn.on('data',d=>{
-    if(d.t==='specHello'||d.t==='spec'){
+    if(d.t==='specHello'||d.t==='spec'||d.t==='specResult'||d.t==='specStart'){
       if(!G.isSpectator){G.isSpectator=true;G.mode='online';startGame('online');G.isSpectator=true;$('overlay').textContent='👀 観戦中';$('btnRematch').style.display='none';}
-      if(d.t==='spec'){G.specLeft=d.left;G.specRight=d.right;G.myAcct=d.la;G.enemyAcct=d.ra;
-        if(d.limg&&specImgL.src!==d.limg){specImgL=new Image();specImgL.onload=()=>specImgLReady=true;specImgL.src=d.limg;}
-        if(d.rimg&&specImgR.src!==d.rimg){specImgR=new Image();specImgR.onload=()=>specImgRReady=true;specImgR.src=d.rimg;}
-        if(!d.limg)specImgLReady=false; if(!d.rimg)specImgRReady=false;
+      if(d.t==='specResult'){$('overlay').textContent='🏆 '+d.winner+' の勝ち！';}
+      else if(d.t==='specStart'){$('overlay').textContent='👀 観戦中';}
+      else if(d.t==='spec'){G.specLeft=d.left;G.specRight=d.right;G.myAcct=d.la;G.enemyAcct=d.ra;
+        if('limg' in d){if(d.limg){specImgL=new Image();specImgL.onload=()=>specImgLReady=true;specImgL.src=d.limg;}else specImgLReady=false;}
+        if('rimg' in d){if(d.rimg){specImgR=new Image();specImgR.onload=()=>specImgRReady=true;specImgR.src=d.rimg;}else specImgRReady=false;}
         updateHud();}
     }else if(d.t==='hello'){
       G.enemyAcct=d.acct; setPeerEnemyImage(d.img||null);
