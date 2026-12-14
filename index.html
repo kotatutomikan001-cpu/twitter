@@ -593,7 +593,7 @@ window.addEventListener('keyup',e=>{keys[e.key]=false;});
 
 
 /* ===== ゲームパッド（タイトル／メニュー操作） ===== */
-let padMenuIdx=0,padPrev={};
+let padMenuIdx=0,padPrev={},padShownIdx=-1;
 function padMenuItems(){
   const root=$('game').style.display==='block'?$('game'):$('wrap');
   return [...root.querySelectorAll('button,select')].filter(el=>el.offsetParent!==null&&!el.disabled);
@@ -620,6 +620,8 @@ function padMenuLoop(){
   if(dnEdge)padMenuIdx=(padMenuIdx+1)%items.length;
   items.forEach((el,i)=>el.classList.toggle('padFocus',i===padMenuIdx));
   const cur=items[padMenuIdx];
+  if(padShownIdx!==padMenuIdx){padShownIdx=padMenuIdx;
+    cur.scrollIntoView({block:'center',behavior:'smooth'});}
   if(cur.tagName==='SELECT'&&(lfEdge||rtEdge||aEdge)){
     const n=cur.options.length;
     cur.selectedIndex=(cur.selectedIndex+(lfEdge?-1:1)+n)%n;
