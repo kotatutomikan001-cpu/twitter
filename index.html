@@ -58,7 +58,7 @@
         ・自分の画面では、雑魚の群れが弾を出しながらゆっくり迫ってきます<br>
         ・雑魚を5体倒すごとに、相手の画面へ雑魚が5体送り込まれます（相手も同じ）<br>
         ・雑魚の弾に当たるか、雑魚が自機まで迫ると体力ゲージが減ります。ゲージが無くなると残機が1減り、残機が無くなったら負けです<br>
-        ・雑魚を倒すと時々パワーアップが出ます。B=バリア（被弾を1回防ぐ）、3=3WAY（20秒）、O=オプション（20秒）<br>
+        ・雑魚を倒すと時々パワーアップが出ます。B=バリア（被弾を1回防ぐ）、3=3WAY（20秒）、O=オプション（20秒）、L=貫通レーザー（20秒）<br>
         ・操作：スワイプ／マウスで上下左右に移動、タップ／クリックで発射（PCは矢印キー＋スペース、ゲームパッドは左スティック／十字キー＋Aボタンも可）
       </div>
     </div>
@@ -227,7 +227,7 @@ try{const saved=localStorage.getItem('shooting_enemy_img');if(saved)setEnemyImag
 
 /* ===== フィールド（各プレイヤーの画面） ===== */
 function makeField(){
-  const f={shipX:200,shipY:CFG.shipY,enemies:[],bullets:[],eBullets:[],particles:[],items:[],barrier:false,threeWayUntil:0,optionUntil:0,opt:[{x:148,y:CFG.shipY+6,vx:0,vy:0},{x:252,y:CFG.shipY+6,vx:0,vy:0}],kills:0,lives:3,hp:100,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
+  const f={shipX:200,shipY:CFG.shipY,enemies:[],bullets:[],eBullets:[],particles:[],items:[],barrier:false,threeWayUntil:0,optionUntil:0,laserUntil:0,opt:[{x:148,y:CFG.shipY+6,vx:0,vy:0},{x:252,y:CFG.shipY+6,vx:0,vy:0}],kills:0,lives:3,hp:100,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
   for(let r=0;r<CFG.rows;r++) addRow(f,70+r*52);
   return f;
 }
@@ -242,11 +242,15 @@ function stepField(f,dt,now,isCpu,cpuCfg){
   let killed=0, hit=false;
   // オプション: グラディウス式に自機の軌跡を後ろから追う
   if(!f.trail)f.trail=[];
-  f.trail.unshift({x:f.shipX,y:f.shipY});
-  if(f.trail.length>90)f.trail.length=90;
-  if(f.opt)for(let i=0;i<2;i++){const o=f.opt[i];
-    const tp=f.trail[Math.min(f.trail.length-1,16+i*16)]||{x:f.shipX,y:f.shipY};
-    o.x+=(tp.x-o.x)*Math.min(1,dt*18); o.y+=(tp.y-o.y)*Math.min(1,dt*18);}
+  const moved=f.lastShipX==null||Math.hypot(f.shipX-f.lastShipX,f.shipY-f.lastShipY)>1.2;
+  f.lastShipX=f.shipX; f.lastShipY=f.shipY;
+  if(moved){
+    f.trail.unshift({x:f.shipX,y:f.shipY});
+    if(f.trail.length>90)f.trail.length=90;
+    if(f.opt)for(let i=0;i<2;i++){const o=f.opt[i];
+      const tp=f.trail[Math.min(f.trail.length-1,16+i*16)]||{x:f.shipX,y:f.shipY};
+      o.x+=(tp.x-o.x)*Math.min(1,dt*18); o.y+=(tp.y-o.y)*Math.min(1,dt*18);}
+  }
   const sway=Math.sin(now/1000*CFG.swaySpeed+f.swayPhase)*CFG.swayAmp;
   for(const e of f.enemies){ e.y+=CFG.descend*dt; e.dx=sway; }
   // 雑魚の発射
@@ -261,12 +265,12 @@ function stepField(f,dt,now,isCpu,cpuCfg){
     for(const e of f.enemies){
       if(e.dead) continue;
       const dx=b.x-(e.x+e.dx), dy=b.y-e.y;
-      if(dx*dx+dy*dy<(CFG.enemyR+4)*(CFG.enemyR+4)){e.dead=true;b.y=-999;killed++;
+      if(dx*dx+dy*dy<(CFG.enemyR+4)*(CFG.enemyR+4)){e.dead=true;if(!b.laser)b.y=-999;killed++;
         for(let i=0;i<16;i++){const a=Math.random()*6.28,sp=40+Math.random()*160;
           f.particles.push({x:e.x+e.dx,y:e.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:0.45+Math.random()*0.3,t:0});}
         if(Math.random()<0.06){
-          const kinds=['barrier','3way','option'];
-          f.items.push({x:e.x+e.dx,y:e.y,kind:kinds[Math.floor(Math.random()*3)]});
+          const kinds=['barrier','3way','option','laser'];
+          f.items.push({x:e.x+e.dx,y:e.y,kind:kinds[Math.floor(Math.random()*kinds.length)]});
         }
         break;}
     }
@@ -305,6 +309,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
       if(it.kind==='barrier')f.barrier=true;
       else if(it.kind==='3way')f.threeWayUntil=now+20000;
       else if(it.kind==='option')f.optionUntil=now+20000;
+      else if(it.kind==='laser')f.laserUntil=now+20000;
       return false;
     }
     return true;
@@ -348,8 +353,11 @@ function drawField(ctx,f,offsetX,acct,label,img,imgReady){
       ctx.beginPath();ctx.moveTo(x-7,e.y+7);ctx.lineTo(x+7,e.y+7);ctx.stroke();
     }
   }
-  ctx.fillStyle='#ffe27a';
-  for(const b of f.bullets) ctx.fillRect(b.x-2,b.y-9,4,12);
+  for(const b of f.bullets){
+    if(b.laser){ctx.fillStyle='rgba(143,227,136,.35)';ctx.fillRect(b.x-5,b.y-46,10,52);
+      ctx.fillStyle='#c9ffd0';ctx.fillRect(b.x-2,b.y-46,4,52);}
+    else{ctx.fillStyle='#ffe27a';ctx.fillRect(b.x-2,b.y-9,4,12);}
+  }
   ctx.fillStyle='#ff5b5b';
   for(const b of f.eBullets){ctx.beginPath();ctx.arc(b.x,b.y,5,0,Math.PI*2);ctx.fill();}
   for(const p of (f.particles||[])){
@@ -358,7 +366,7 @@ function drawField(ctx,f,offsetX,acct,label,img,imgReady){
     ctx.beginPath();ctx.arc(p.x,p.y,4.5*(1-p.t/p.life)+1,0,Math.PI*2);ctx.fill();
   }
   ctx.globalAlpha=1;
-  const itemStyle={barrier:['#5bc8ff','B'],'3way':['#ffd76a','3'],option:['#ff9de2','O']};
+  const itemStyle={barrier:['#5bc8ff','B'],'3way':['#ffd76a','3'],option:['#ff9de2','O'],laser:['#8fe388','L']};
   for(const it of (f.items||[])){
     const st=itemStyle[it.kind];
     ctx.fillStyle=st[0];ctx.beginPath();ctx.arc(it.x,it.y,14,0,Math.PI*2);ctx.fill();
@@ -383,13 +391,13 @@ function drawField(ctx,f,offsetX,acct,label,img,imgReady){
 function snapshot(f){
   return {shipX:Math.round(f.shipX),shipY:Math.round(f.shipY),lives:f.lives,kills:f.kills,hp:f.hp,barrier:!!f.barrier,option:performance.now()<f.optionUntil,opt:f.opt?f.opt.map(o=>[Math.round(o.x),Math.round(o.y)]):null,items:f.items.map(it=>[Math.round(it.x),Math.round(it.y),it.kind]),
     enemies:f.enemies.map(e=>[Math.round(e.x+(e.dx||0)),Math.round(e.y),e.attack?1:0]),
-    bullets:f.bullets.map(b=>[Math.round(b.x),Math.round(b.y)]),
+    bullets:f.bullets.map(b=>[Math.round(b.x),Math.round(b.y),b.laser?1:0]),
     eBullets:f.eBullets.map(b=>[Math.round(b.x),Math.round(b.y)])};
 }
 function fieldFromSnapshot(s){
   return {shipX:s.shipX,shipY:s.shipY==null?CFG.shipY:s.shipY,lives:s.lives,kills:s.kills,hp:s.hp==null?100:s.hp,invincibleUntil:0,particles:[],items:(s.items||[]).map(a=>({x:a[0],y:a[1],kind:a[2]})),barrier:!!s.barrier,optionUntil:s.option?performance.now()+1000:0,opt:s.opt?s.opt.map(a=>({x:a[0],y:a[1],vx:0,vy:0})):[{x:s.shipX-52,y:s.shipY+6,vx:0,vy:0},{x:s.shipX+52,y:s.shipY+6,vx:0,vy:0}],threeWayUntil:0,
     enemies:s.enemies.map(a=>({x:a[0],y:a[1],dx:0,attack:!!a[2]})),
-    bullets:s.bullets.map(a=>({x:a[0],y:a[1]})),
+    bullets:s.bullets.map(a=>({x:a[0],y:a[1],laser:!!a[2]})),
     eBullets:s.eBullets.map(a=>({x:a[0],y:a[1]}))};
 }
 
@@ -434,6 +442,9 @@ function endGame(win,msg){
   if(G.over)return; G.over=true;G.running=false;
   $('overlay').textContent=msg||(win?'🎉 勝ち！':'💥 負け…');
   $('btnRematch').style.display=G.isSpectator?'none':'block';
+  // パッドのカーソルは決着画面の先頭（もう一度対戦／観戦時はやめる）に合わせる。
+  // メニューで下の方を選んでいた番号が残ると「やめる」に合ってしまうため
+  padMenuIdx=0;padShownEl=null;
   // 観戦者にも結果を伝える（左=ホスト側が勝ったかどうか）
   if(G.isHost&&G.specConns.length){
     const winner=win?(G.myAcct?G.myAcct.name:'左'):(G.enemyAcct?G.enemyAcct.name:'右');
@@ -444,6 +455,14 @@ function endGame(win,msg){
 }
 function send(obj){if(G.conn&&G.conn.open)G.conn.send(obj);}
 
+function fireFrom(f,x,y,now){
+  const laser=now<(f.laserUntil||0);
+  f.bullets.push({x,y,laser});
+  if(now<f.threeWayUntil){
+    f.bullets.push({x:x-14,y:y+6,vx:-150,laser});
+    f.bullets.push({x:x+14,y:y+6,vx:150,laser});
+  }
+}
 let lastT=0;
 function loop(t){
   if(!G.running&&!G.over)return;
@@ -470,15 +489,8 @@ function loop(t){
     G.my.shipY=clamp(G.my.shipY,120,CFG.H-36);
     if((firing||keys[' ']||padFire)&&now-G.lastFire>CFG.fireInterval){
       G.lastFire=now;playSE('shoot');
-      G.my.bullets.push({x:G.my.shipX,y:G.my.shipY-40});
-      if(now<G.my.threeWayUntil){
-        G.my.bullets.push({x:G.my.shipX-14,y:G.my.shipY-34,vx:-150});
-        G.my.bullets.push({x:G.my.shipX+14,y:G.my.shipY-34,vx:150});
-      }
-      if(now<G.my.optionUntil){
-        G.my.bullets.push({x:G.my.opt[0].x,y:G.my.opt[0].y-22});
-        G.my.bullets.push({x:G.my.opt[1].x,y:G.my.opt[1].y-22});
-      }
+      fireFrom(G.my,G.my.shipX,G.my.shipY-40,now);
+      if(now<G.my.optionUntil)for(const o of G.my.opt)fireFrom(G.my,o.x,o.y-22,now);
     }
     const r=stepField(G.my,dt,now,false);
     if(r.killed>0)playSE('explode');
@@ -533,9 +545,8 @@ function loop(t){
       G.enemy.shipX=clamp(G.enemy.shipX,34,CFG.fieldW-34);
       G.enemy.shipY=clamp(G.enemy.shipY,120,CFG.H-36);
       if(now-G.cpuLastFire>cfg.fireMs){G.cpuLastFire=now;
-        G.enemy.bullets.push({x:G.enemy.shipX,y:G.enemy.shipY-40});
-        if(now<G.enemy.threeWayUntil){G.enemy.bullets.push({x:G.enemy.shipX-14,y:G.enemy.shipY-34,vx:-150});G.enemy.bullets.push({x:G.enemy.shipX+14,y:G.enemy.shipY-34,vx:150});}
-        if(now<G.enemy.optionUntil){G.enemy.bullets.push({x:G.enemy.opt[0].x,y:G.enemy.opt[0].y-22});G.enemy.bullets.push({x:G.enemy.opt[1].x,y:G.enemy.opt[1].y-22});}
+        fireFrom(G.enemy,G.enemy.shipX,G.enemy.shipY-40,now);
+        if(now<G.enemy.optionUntil)for(const o of G.enemy.opt)fireFrom(G.enemy,o.x,o.y-22,now);
       }
       const cr=stepField(G.enemy,dt,now,true,cfg);
       G.enemy.kills+=cr.killed; G.cpuAttackBank+=cr.killed;
@@ -593,7 +604,7 @@ window.addEventListener('keyup',e=>{keys[e.key]=false;});
 
 
 /* ===== ゲームパッド（タイトル／メニュー操作） ===== */
-let padMenuIdx=0,padPrev={},padShownIdx=-1;
+let padMenuIdx=0,padPrev={},padShownEl=null,padHold={};
 function padMenuItems(){
   const root=$('game').style.display==='block'?$('game'):$('wrap');
   return [...root.querySelectorAll('button,select')].filter(el=>el.offsetParent!==null&&!el.disabled);
@@ -603,12 +614,19 @@ function padMenuLoop(){
   const pad=readPad(); if(!pad)return;
   const btn=i=>!!(pad.buttons[i]&&pad.buttons[i].pressed);
   const edge=(k,v)=>{const e=v&&!padPrev[k];padPrev[k]=v;return e;};
+  // 方向は押しっぱなしでも進めるようにする（少し待ってから一定間隔で繰り返す）
+  const repEdge=(k,v)=>{const now=performance.now();
+    if(!v){delete padHold[k];padPrev[k]=false;return false;}
+    if(!padPrev[k]){padPrev[k]=true;padHold[k]={start:now,last:now};return true;}
+    const h=padHold[k]||(padHold[k]={start:now,last:now});
+    if(now-h.start>380&&now-h.last>140){h.last=now;return true;}
+    return false;};
   const aEdge=edge('a',btn(0));
   const startEdge=edge('start',btn(9));
-  const upEdge=edge('up',btn(12)||(pad.axes[1]||0)<-0.6);
-  const dnEdge=edge('dn',btn(13)||(pad.axes[1]||0)>0.6);
-  const lfEdge=edge('lf',btn(14)||(pad.axes[0]||0)<-0.6);
-  const rtEdge=edge('rt',btn(15)||(pad.axes[0]||0)>0.6);
+  const upEdge=repEdge('up',btn(12)||(pad.axes[1]||0)<-0.6);
+  const dnEdge=repEdge('dn',btn(13)||(pad.axes[1]||0)>0.6);
+  const lfEdge=repEdge('lf',btn(14)||(pad.axes[0]||0)<-0.6);
+  const rtEdge=repEdge('rt',btn(15)||(pad.axes[0]||0)>0.6);
   if($('titleScreen').style.display!=='none'){
     if(aEdge||startEdge)$('titleScreen').dispatchEvent(new PointerEvent('pointerdown'));
     return;
@@ -620,7 +638,7 @@ function padMenuLoop(){
   if(dnEdge)padMenuIdx=(padMenuIdx+1)%items.length;
   items.forEach((el,i)=>el.classList.toggle('padFocus',i===padMenuIdx));
   const cur=items[padMenuIdx];
-  if(padShownIdx!==padMenuIdx){padShownIdx=padMenuIdx;
+  if(padShownEl!==cur){padShownEl=cur;
     cur.scrollIntoView({block:'center',behavior:'smooth'});}
   if(cur.tagName==='SELECT'&&(lfEdge||rtEdge||aEdge)){
     const n=cur.options.length;
@@ -732,7 +750,7 @@ $('btnRematch').onclick=()=>{
   else $('overlay').textContent='相手の返事を待っています…';
 };
 $('btnLeave').onclick=()=>{
-  G.running=false;cleanupPeer();
+  G.running=false;cleanupPeer();padMenuIdx=0;padShownEl=null;
   $('game').style.display='none';$('menu').style.display='block';
   if(BGM.on)BGM.start('menu');
   $('btnCancel').style.display='none';setStatus('');
@@ -824,7 +842,6 @@ $('titleScreen').addEventListener('pointerdown',()=>{
     // ブラウザ仕様でタップ前は音が出せないため、1回目のタップでタイトル曲を開始
     titleTapped=true;
     if(BGM.on)BGM.start('title');
-    $('tapStart').textContent='TAP START';
     return;
   }
   $('titleScreen').style.display='none';
