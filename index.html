@@ -58,7 +58,7 @@
         ・雑魚を5体倒すごとに、相手の画面へ雑魚が5体送り込まれます（相手も同じ）<br>
         ・雑魚の弾に当たるか、雑魚が自機まで迫ると体力ゲージが減ります。ゲージが無くなると残機が1減り、残機が無くなったら負けです<br>
         ・雑魚を倒すと時々パワーアップが出ます。B=バリア（被弾を1回防ぐ）、3=3WAY（20秒）、O=オプション（20秒）<br>
-        ・操作：スワイプ／マウスで上下左右に移動、タップ／クリックで発射（PCは←→＋スペースも可）
+        ・操作：スワイプ／マウスで上下左右に移動、タップ／クリックで発射（PCは矢印キー＋スペース、ゲームパッドは左スティック／十字キー＋Aボタンも可）
       </div>
     </div>
     <div class="panel">
@@ -239,11 +239,13 @@ function addAttackEnemies(f,n){
 /* 1フィールドを進める。戻り値: このtickで倒した数と被弾したか */
 function stepField(f,dt,now,isCpu,cpuCfg){
   let killed=0, hit=false;
-  // オプション: 紐でつながれたように遅れてついてくる
-  if(f.opt)for(let i=0;i<2;i++){const o=f.opt[i],tx=f.shipX+(i?52:-52),ty=f.shipY+6;
-    o.vx+=(tx-o.x)*22*dt; o.vy+=(ty-o.y)*22*dt;
-    o.vx*=Math.pow(0.02,dt); o.vy*=Math.pow(0.02,dt);
-    o.x+=o.vx*dt; o.y+=o.vy*dt;}
+  // オプション: グラディウス式に自機の軌跡を後ろから追う
+  if(!f.trail)f.trail=[];
+  f.trail.unshift({x:f.shipX,y:f.shipY});
+  if(f.trail.length>90)f.trail.length=90;
+  if(f.opt)for(let i=0;i<2;i++){const o=f.opt[i];
+    const tp=f.trail[Math.min(f.trail.length-1,16+i*16)]||{x:f.shipX,y:f.shipY};
+    o.x+=(tp.x-o.x)*Math.min(1,dt*18); o.y+=(tp.y-o.y)*Math.min(1,dt*18);}
   const sway=Math.sin(now/1000*CFG.swaySpeed+f.swayPhase)*CFG.swayAmp;
   for(const e of f.enemies){ e.y+=CFG.descend*dt; e.dx=sway; }
   // 雑魚の発射
@@ -365,8 +367,6 @@ function drawField(ctx,f,offsetX,acct,label,img,imgReady){
   }
   if(performance.now()<(f.optionUntil||0)&&f.opt){
     for(const o of f.opt){
-      ctx.strokeStyle='rgba(200,212,242,.55)';ctx.lineWidth=1.5;
-      ctx.beginPath();ctx.moveTo(f.shipX,f.shipY+6);ctx.lineTo(o.x,o.y);ctx.stroke();
       ctx.fillStyle='#c8d4f2';ctx.strokeStyle='#5a6ea8';ctx.lineWidth=2;
       ctx.beginPath();ctx.arc(o.x,o.y,13,0,Math.PI*2);ctx.fill();ctx.stroke();
       ctx.fillStyle='#ffd76a';ctx.beginPath();ctx.arc(o.x,o.y,6,0,Math.PI*2);ctx.fill();
@@ -397,7 +397,13 @@ const G={mode:null,running:false,over:false,my:null,enemy:null,enemySnap:null,
   myAcct:null,enemyAcct:null,lives:3,peer:null,conn:null,isHost:false,
   lastFire:0,lastSync:0,cpuLevel:'normal',cpuLastFire:0,attackBank:0,cpuAttackBank:0,rematchMine:false,rematchTheirs:false,specConns:[],isSpectator:false,specLeft:null,specRight:null};
 const cv=$('cv'),ctx=cv.getContext('2d');
-let keys={},pointerX=null,pointerY=null,lastTouchX=null,lastTouchY=null,firing=false;
+let keys={},pointerX=null,padFire=false,padPrevA=false;
+function readPad(){
+  const gps=navigator.getGamepads?navigator.getGamepads():[];
+  for(const g of gps) if(g&&g.connected) return g;
+  return null;
+}
+let pointerY=null,lastTouchX=null,lastTouchY=null,firing=false;
 
 function setStatus(t){$('status').textContent=t;}
 function hearts(n){return '♥'.repeat(Math.max(0,n));}
@@ -450,9 +456,18 @@ function loop(t){
     if(keys.ArrowRight)G.my.shipX+=420*dt;
     if(keys.ArrowUp)G.my.shipY-=420*dt;
     if(keys.ArrowDown)G.my.shipY+=420*dt;
+    const pad=readPad(); padFire=false;
+    if(pad){
+      const dz=v=>Math.abs(v)<0.18?0:v;
+      let px=dz(pad.axes[0]||0), py=dz(pad.axes[1]||0);
+      const btn=i=>pad.buttons[i]&&pad.buttons[i].pressed;
+      if(btn(14))px=-1; if(btn(15))px=1; if(btn(12))py=-1; if(btn(13))py=1;
+      G.my.shipX+=px*460*dt; G.my.shipY+=py*460*dt;
+      padFire=btn(0)||btn(2)||btn(5)||btn(7);
+    }
     G.my.shipX=clamp(G.my.shipX,34,CFG.fieldW-34);
     G.my.shipY=clamp(G.my.shipY,120,CFG.H-36);
-    if((firing||keys[' '])&&now-G.lastFire>CFG.fireInterval){
+    if((firing||keys[' ']||padFire)&&now-G.lastFire>CFG.fireInterval){
       G.lastFire=now;playSE('shoot');
       G.my.bullets.push({x:G.my.shipX,y:G.my.shipY-40});
       if(now<G.my.threeWayUntil){
