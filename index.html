@@ -561,21 +561,24 @@ function loop(t){
       if(!G.cpuTargetY||Math.abs(G.cpuTargetY-G.enemy.shipY)<12||Math.random()<dt*0.25)
         G.cpuTargetY=cpuFloorY+Math.random()*Math.max(10,(CFG.H-60)-cpuFloorY);
       let ty=G.cpuTargetY;
+      // 敵弾の回避を最優先：近づく弾から横に逃げる
+      let danger=null;
       for(const b of G.enemy.eBullets){
-        if(Math.abs(b.x-G.enemy.shipX)<46&&b.y<G.enemy.shipY&&G.enemy.shipY-b.y<150){
-          ty=G.enemy.shipY+(b.x<G.enemy.shipX?130:-130)*0+ (Math.random()<0.5?-140:140);
-          G.enemy.shipX+=clamp((b.x<G.enemy.shipX?1:-1)*cpuSpd*dt,-cpuSpd*dt,cpuSpd*dt);
-          break;
-        }
+        const dy=G.enemy.shipY-b.y;
+        if(dy>0&&dy<240&&Math.abs(b.x-G.enemy.shipX)<80&&(!danger||dy<danger.dy))danger={b,dy};
       }
-      if(G.enemy.items.length){
+      if(danger){
+        const dir=danger.b.x<G.enemy.shipX?1:-1;
+        G.enemy.shipX+=dir*cpuSpd*1.15*dt;
+        ty=Math.max(ty,G.enemy.shipY+40);
+      }else if(G.enemy.items.length){
         const it=G.enemy.items[0];
-        G.enemy.shipX+=clamp(it.x-G.enemy.shipX,-cpuSpd*dt,cpuSpd*dt);
-        ty=it.y;
+        // アイテムが敵の群れの中にある時は突っ込まない
+        if(it.y>cpuFloorY-40){G.enemy.shipX+=clamp(it.x-G.enemy.shipX,-cpuSpd*dt,cpuSpd*dt);ty=it.y;}
       }
       G.enemy.shipY+=clamp(ty-G.enemy.shipY,-cpuSpd*0.85*dt,cpuSpd*0.85*dt);
       G.enemy.shipX=clamp(G.enemy.shipX,34,CFG.fieldW-34);
-      G.enemy.shipY=clamp(G.enemy.shipY,120,CFG.H-36);
+      G.enemy.shipY=clamp(G.enemy.shipY,Math.max(120,cpuFloorY-20),CFG.H-36);
       if(now-G.cpuLastFire>cfg.fireMs){G.cpuLastFire=now;
         fireFrom(G.enemy,G.enemy.shipX,G.enemy.shipY-40,now);
         if(now<G.enemy.optionUntil)for(const o of G.enemy.opt)fireFrom(G.enemy,o.x,o.y-22,now);
