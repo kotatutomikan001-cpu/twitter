@@ -75,6 +75,12 @@
         <button id="btnEnemyImgClear" class="sub" style="flex:1;margin:0">戻す</button>
       </div>
       <img id="enemyImgPreview" alt="" style="width:48px;height:48px;border-radius:8px;display:none;margin:6px auto">
+      <label>オプションの画像（任意・自動で正方形に切り取ります）</label>
+      <div class="row">
+        <input type="file" id="optImgFile" accept="image/*" style="flex:2">
+        <button id="btnOptImgClear" class="sub" style="flex:1;margin:0">戻す</button>
+      </div>
+      <img id="optImgPreview" alt="" style="width:48px;height:48px;border-radius:8px;display:none;margin:6px auto">
       <label>残機数（被弾できる回数）</label>
       <select id="livesSel"><option value="1">1機</option><option value="3" selected>3機</option><option value="5">5機</option></select>
     </div>
@@ -225,6 +231,35 @@ $('btnEnemyImgClear').onclick=()=>{
 };
 try{const saved=localStorage.getItem('shooting_enemy_img');if(saved)setEnemyImage(saved);}catch(e){}
 
+/* ===== オプションの画像（任意・デフォルトは通常のオプション） ===== */
+let optImg=new Image(), optImgReady=false, optImgData=null;
+let peerOptImg=new Image(), peerOptImgReady=false, peerOptImgData=null;
+function setPeerOptImage(dataUrl){peerOptImgReady=false;peerOptImgData=dataUrl||null;if(!dataUrl)return;peerOptImg=new Image();peerOptImg.onload=()=>{peerOptImgReady=true;};peerOptImg.src=dataUrl;}
+function setOptImage(dataUrl){
+  optImg=new Image();
+  optImg.onload=()=>{optImgReady=true;const p=$('optImgPreview');p.src=dataUrl;p.style.display='block';};
+  optImg.src=dataUrl; optImgData=dataUrl;
+  try{localStorage.setItem('shooting_opt_img',dataUrl);}catch(e){}
+  try{if(G.conn&&G.conn.open)send({t:'optImg',img:dataUrl});}catch(e){}
+}
+$('optImgFile').addEventListener('change',ev=>{
+  const file=ev.target.files[0]; if(!file)return;
+  const url=URL.createObjectURL(file); const img=new Image();
+  img.onload=()=>{
+    const side=Math.min(img.naturalWidth,img.naturalHeight);
+    const sx=(img.naturalWidth-side)/2, sy=(img.naturalHeight-side)/2;
+    const c=document.createElement('canvas'); c.width=c.height=128;
+    c.getContext('2d').drawImage(img,sx,sy,side,side,0,0,128,128);
+    URL.revokeObjectURL(url); setOptImage(c.toDataURL('image/png'));
+  }; img.src=url;
+});
+$('btnOptImgClear').onclick=()=>{
+  optImgReady=false;optImgData=null;$('optImgPreview').style.display='none';
+  try{if(G.conn&&G.conn.open)send({t:'optImg',img:null});}catch(e){}$('optImgFile').value='';
+  try{localStorage.removeItem('shooting_opt_img');}catch(e){}
+};
+try{const savedOpt=localStorage.getItem('shooting_opt_img');if(savedOpt)setOptImage(savedOpt);}catch(e){}
+
 /* ===== フィールド（各プレイヤーの画面） ===== */
 function makeField(){
   const f={shipX:200,shipY:CFG.shipY,enemies:[],bullets:[],eBullets:[],particles:[],items:[],barrier:false,barrierHp:0,threeWayUntil:0,optionUntil:0,laserUntil:0,laserLv:0,speedLv:0,optCount:0,opt:[],kills:0,lives:3,hp:100,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
@@ -352,7 +387,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
   }
   return {killed,hit};
 }
-function drawField(ctx,f,offsetX,acct,label,img,imgReady){
+function drawField(ctx,f,offsetX,acct,label,img,imgReady,oimg,oimgReady){
   ctx.save(); ctx.translate(offsetX,0);
   ctx.strokeStyle='#3b4a8f'; ctx.lineWidth=2; ctx.strokeRect(1,1,CFG.fieldW-2,CFG.H-2);
   ctx.fillStyle='rgba(255,255,255,.75)'; ctx.font='bold 15px sans-serif'; ctx.textAlign='left';
@@ -401,9 +436,15 @@ function drawField(ctx,f,offsetX,acct,label,img,imgReady){
   }
   if(performance.now()<(f.optionUntil||0)&&f.opt){
     for(const o of f.opt){
-      ctx.fillStyle='#c8d4f2';ctx.strokeStyle='#5a6ea8';ctx.lineWidth=2;
-      ctx.beginPath();ctx.arc(o.x,o.y,13,0,Math.PI*2);ctx.fill();ctx.stroke();
-      ctx.fillStyle='#ffd76a';ctx.beginPath();ctx.arc(o.x,o.y,6,0,Math.PI*2);ctx.fill();
+      if(oimgReady){
+        ctx.save();ctx.beginPath();ctx.arc(o.x,o.y,14,0,Math.PI*2);ctx.clip();
+        ctx.drawImage(oimg,o.x-14,o.y-14,28,28);ctx.restore();
+        ctx.strokeStyle='#5a6ea8';ctx.lineWidth=2;ctx.beginPath();ctx.arc(o.x,o.y,14,0,Math.PI*2);ctx.stroke();
+      }else{
+        ctx.fillStyle='#c8d4f2';ctx.strokeStyle='#5a6ea8';ctx.lineWidth=2;
+        ctx.beginPath();ctx.arc(o.x,o.y,13,0,Math.PI*2);ctx.fill();ctx.stroke();
+        ctx.fillStyle='#ffd76a';ctx.beginPath();ctx.arc(o.x,o.y,6,0,Math.PI*2);ctx.fill();
+      }
     }
   }
   drawShip(ctx,f.shipX,f.shipY,acct,performance.now()<f.invincibleUntil);
@@ -608,9 +649,9 @@ function loop(t){
     if(G.specLeft)drawField(ctx,fieldFromSnapshot(G.specLeft),0,G.myAcct,'観戦中',specImgL,specImgLReady);
     if(G.specRight)drawField(ctx,fieldFromSnapshot(G.specRight),CFG.fieldW,G.enemyAcct,'観戦中',specImgR,specImgRReady);
   }else{
-    drawField(ctx,G.my,0,G.myAcct,'自分の画面',enemyImg,enemyImgReady);
+    drawField(ctx,G.my,0,G.myAcct,'自分の画面',enemyImg,enemyImgReady,optImg,optImgReady);
     const ef=G.mode==='online'&&G.enemySnap?fieldFromSnapshot(G.enemySnap):G.enemy;
-    drawField(ctx,ef,CFG.fieldW,G.enemyAcct,'相手の画面',G.mode==='online'?peerEnemyImg:enemyImg,G.mode==='online'?peerEnemyImgReady:enemyImgReady);
+    drawField(ctx,ef,CFG.fieldW,G.enemyAcct,'相手の画面',G.mode==='online'?peerEnemyImg:enemyImg,G.mode==='online'?peerEnemyImgReady:enemyImgReady,G.mode==='online'?peerOptImg:optImg,G.mode==='online'?peerOptImgReady:optImgReady);
   }
   if(G.running)requestAnimationFrame(loop);else loopActive=false;
 }
@@ -691,7 +732,7 @@ function setupConn(conn){
   }
   G.conn=conn;
   conn.on('open',()=>{
-    send({t:'hello',acct:G.myAcct,lives:G.lives,img:enemyImgData});
+    send({t:'hello',acct:G.myAcct,lives:G.lives,img:enemyImgData,oimg:optImgData});
     setStatus('接続しました。相手を待っています…');
   });
   conn.on('data',d=>{
@@ -704,10 +745,11 @@ function setupConn(conn){
         if('rimg' in d){if(d.rimg){specImgR=new Image();specImgR.onload=()=>specImgRReady=true;specImgR.src=d.rimg;}else specImgRReady=false;}
         updateHud();}
     }else if(d.t==='hello'){
-      G.enemyAcct=d.acct; setPeerEnemyImage(d.img||null);
+      G.enemyAcct=d.acct; setPeerEnemyImage(d.img||null); setPeerOptImage(d.oimg||null);
       if(!G.isHost)G.lives=d.lives;
       startGame('online');
     }else if(d.t==='enemyImg'){setPeerEnemyImage(d.img||null);}
+    else if(d.t==='optImg'){setPeerOptImage(d.img||null);}
     else if(d.t==='snap'){G.enemySnap=d.s;updateHud();}
     else if(d.t==='attack'){if(G.my)addAttackEnemies(G.my,d.n||CFG.attackCount);}
     else if(d.t==='result'){endGame(!d.win);}
