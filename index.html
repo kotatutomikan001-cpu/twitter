@@ -452,7 +452,8 @@ function updateHud(){
   if(mi)$('hudMyIcon').src=mi; if(ei)$('hudEnemyIcon').src=ei;
 }
 function startGame(mode){
-  G.mode=mode;G.running=true;G.over=false;G.rematchMine=G.rematchTheirs=false;
+  if(mode==='cpu')G.isSpectator=false;
+  G.mode=mode;G.running=true;lastT=0;G.over=false;G.rematchMine=G.rematchTheirs=false;
   G.my=makeField();G.my.lives=G.lives;G.my.lastRow=performance.now();
   G.enemy=makeField();G.enemy.lives=G.lives;G.enemy.lastRow=performance.now();
   G.enemySnap=null;G.attackBank=0;G.cpuAttackBank=0;pointerX=null;pointerY=null;firing=false;keys={};
@@ -462,7 +463,7 @@ function startGame(mode){
     for(const c of G.specConns)c.send({t:'specStart'});}
   updateHud();
   if(BGM.on)BGM.start('game');
-  requestAnimationFrame(loop);
+  startLoop();
 }
 function endGame(win,msg){
   if(G.over)return; G.over=true;G.running=false;
@@ -490,7 +491,8 @@ function fireFrom(f,x,y,now){
     f.bullets.push({x:x+14,y:y+6,vx:150,laser:!!laser,laserLv:laser});
   }
 }
-let lastT=0;
+let lastT=0,loopActive=false;
+function startLoop(){if(loopActive)return;loopActive=true;requestAnimationFrame(loop);}
 function loop(t){
   if(!G.running&&!G.over)return;
   const dt=Math.min(0.05,(t-lastT)/1000||0.016); lastT=t;
@@ -603,7 +605,7 @@ function loop(t){
     const ef=G.mode==='online'&&G.enemySnap?fieldFromSnapshot(G.enemySnap):G.enemy;
     drawField(ctx,ef,CFG.fieldW,G.enemyAcct,'相手の画面',G.mode==='online'?peerEnemyImg:enemyImg,G.mode==='online'?peerEnemyImgReady:enemyImgReady);
   }
-  if(G.running)requestAnimationFrame(loop);
+  if(G.running)requestAnimationFrame(loop);else loopActive=false;
 }
 
 /* ===== 操作 ===== */
