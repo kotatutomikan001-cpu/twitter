@@ -57,7 +57,7 @@
         ・画面は左右二分割。左が自分の画面、右が相手の画面です<br>
         ・自分の画面では、雑魚の群れが弾を出しながらゆっくり迫ってきます<br>
         ・雑魚を5体倒すごとに、相手の画面へ雑魚が5体送り込まれます（相手も同じ）<br>
-        ・雑魚の弾に当たるか、雑魚が自機まで迫ると体力ゲージが減ります。ゲージが無くなると残機が1減り、残機が無くなったら負けです<br>
+        ・雑魚の弾に当たるか、雑魚が自機まで迫ると残機が1減ります。残機が無くなったら負けです<br>
         ・雑魚を倒すと時々パワーアップが出ます。B=バリア（前方2つの球で敵弾を6回防ぐ）、3=3WAY（20秒）、O=オプション（取るごとに1つ増え最大10個）、L=貫通レーザー（取るごとに長くなり最大5段階、20秒）<br>
         ・操作：スワイプ／マウスで上下左右に移動、タップ／クリックで発射（PCは矢印キー＋スペース、ゲームパッドは左スティック／十字キー＋Aボタンも可）
       </div>
@@ -274,7 +274,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
         dy=e.y< b.y-len ? (b.y-len)-e.y : (e.y>b.y+6 ? e.y-(b.y+6) : 0);}
       else dy=b.y-e.y;
       if(dx*dx+dy*dy<(CFG.enemyR+4)*(CFG.enemyR+4)){e.dead=true;if(!b.laser)b.y=-999;killed++;
-        for(let i=0;i<6;i++){const a=Math.random()*6.28,sp=40+Math.random()*160;
+        for(let i=0;i<6&&f.particles.length<300;i++){const a=Math.random()*6.28,sp=40+Math.random()*160;
           f.particles.push({x:e.x+e.dx,y:e.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:0.45+Math.random()*0.3,t:0});}
         f.sinceItem=(f.sinceItem||0)+1;
         if((Math.random()<0.04||f.sinceItem>=20)&&f.items.length<4){
@@ -342,8 +342,9 @@ function stepField(f,dt,now,isCpu,cpuCfg){
   for(const p of f.particles){p.t+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=220*dt;}
   f.particles=f.particles.filter(p=>p.t<p.life);
   // 列の補充
-  if(f.enemies.length<CFG.cols*2){
-    // 画面から敵がいなくならないよう、少なくなったらすぐ補充
+  if(f.enemies.length<CFG.cols*2&&now-f.lastRow>3000){
+    // 画面から敵がいなくならないよう少なくなったら補充するが、間隔を空ける。
+    // 間隔なしだと、レーザーで倒した端から同じ場所に湧き続けて無限に倒せてしまう
     addRow(f,46); f.lastRow=now;
   }else if(now-f.lastRow>CFG.rowIntervalMs && f.enemies.length<CFG.cols*5){
     f.lastRow=now; addRow(f,46);
@@ -412,12 +413,6 @@ function drawField(ctx,f,offsetX,acct,label,img,imgReady){
       ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(f.shipX+ox-4,f.shipY-49,4,0,Math.PI*2);ctx.fill();
     }
   }
-  // 体力ゲージは敵より手前に描く
-  ctx.fillStyle='rgba(5,8,28,.85)';ctx.fillRect(88,8,CFG.fieldW-106,16);
-  ctx.fillStyle=(f.hp>50?'#5be388':f.hp>25?'#ffd76a':'#ff5b5b');
-  ctx.fillRect(92,12,(CFG.fieldW-114)*Math.max(0,(f.hp==null?100:f.hp))/100,8);
-  ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.strokeRect(90,10,CFG.fieldW-110,12);
-  ctx.restore();
 }
 function snapshot(f){
   return {shipX:Math.round(f.shipX),shipY:Math.round(f.shipY),lives:f.lives,kills:f.kills,hp:f.hp,barrier:!!f.barrier,option:performance.now()<f.optionUntil,opt:f.opt?f.opt.map(o=>[Math.round(o.x),Math.round(o.y)]):null,items:f.items.map(it=>[Math.round(it.x),Math.round(it.y),it.kind]),
@@ -539,8 +534,7 @@ function loop(t){
     // バリアは前方の2球で敵弾を止めるだけ。横・後ろや接触の被弾は防がない
     if(r.hit){
       playSE('hit');
-      G.my.hp-=25; G.my.invincibleUntil=now+CFG.invincibleMs;
-      if(G.my.hp<=0){G.my.lives--;G.my.hp=100;}
+      G.my.lives--; G.my.invincibleUntil=now+CFG.invincibleMs;
       updateHud();
       if(G.my.lives<=0){send({t:'result',win:true});endGame(false);}
     }
@@ -583,8 +577,7 @@ function loop(t){
       G.enemy.kills+=cr.killed; G.cpuAttackBank+=cr.killed;
       while(G.cpuAttackBank>=CFG.killsPerAttack){G.cpuAttackBank-=CFG.killsPerAttack;addAttackEnemies(G.my,CFG.attackCount);}
       if(cr.hit){
-        G.enemy.hp-=25;G.enemy.invincibleUntil=now+CFG.invincibleMs;
-        if(G.enemy.hp<=0){G.enemy.lives--;G.enemy.hp=100;}
+        G.enemy.lives--;G.enemy.invincibleUntil=now+CFG.invincibleMs;
         updateHud();
         if(G.enemy.lives<=0)endGame(true);
       }
