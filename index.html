@@ -58,7 +58,7 @@
         ・自分の画面では、雑魚の群れが弾を出しながらゆっくり迫ってきます<br>
         ・雑魚を5体倒すごとに、相手の画面へ雑魚が5体送り込まれます（相手も同じ）<br>
         ・雑魚の弾に当たるか、雑魚が自機まで迫ると残機が1減ります。残機が無くなったら負けです<br>
-        ・雑魚を倒すと時々パワーアップが出ます。B=バリア（前方2つの球で敵弾を6回防ぐ）、3=3WAY（20秒）、O=オプション（取るごとに1つ増え最大10個）、L=貫通レーザー（取るごとに長くなり最大5段階、20秒）<br>
+        ・雑魚を倒すと時々パワーアップが出ます。B=バリア（前方2つの球で敵弾を6回防ぐ）、3=3WAY（20秒）、O=オプション（取るごとに1つ増え最大10個）、L=貫通レーザー（取るごとに長くなり最大5段階、20秒）、S=スピードアップ（最大5段階）<br>
         ・操作：スワイプ／マウスで上下左右に移動、タップ／クリックで発射（PCは矢印キー＋スペース、ゲームパッドは左スティック／十字キー＋Aボタンも可）
       </div>
     </div>
@@ -227,7 +227,7 @@ try{const saved=localStorage.getItem('shooting_enemy_img');if(saved)setEnemyImag
 
 /* ===== フィールド（各プレイヤーの画面） ===== */
 function makeField(){
-  const f={shipX:200,shipY:CFG.shipY,enemies:[],bullets:[],eBullets:[],particles:[],items:[],barrier:false,barrierHp:0,threeWayUntil:0,optionUntil:0,laserUntil:0,laserLv:0,optCount:0,opt:[],kills:0,lives:3,hp:100,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
+  const f={shipX:200,shipY:CFG.shipY,enemies:[],bullets:[],eBullets:[],particles:[],items:[],barrier:false,barrierHp:0,threeWayUntil:0,optionUntil:0,laserUntil:0,laserLv:0,speedLv:0,optCount:0,opt:[],kills:0,lives:3,hp:100,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
   for(let r=0;r<CFG.rows;r++) addRow(f,70+r*52);
   return f;
 }
@@ -278,7 +278,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
           f.particles.push({x:e.x+e.dx,y:e.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:0.45+Math.random()*0.3,t:0});}
         f.sinceItem=(f.sinceItem||0)+1;
         if((Math.random()<0.04||f.sinceItem>=20)&&f.items.length<4){
-          const kinds=['barrier','3way','option','laser'];
+          const kinds=['barrier','3way','option','laser','speed'];
           f.items.push({x:e.x+e.dx,y:e.y,kind:kinds[Math.floor(Math.random()*kinds.length)]});
           f.sinceItem=0;
         }
@@ -390,7 +390,7 @@ function drawField(ctx,f,offsetX,acct,label,img,imgReady){
     ctx.beginPath();ctx.arc(p.x,p.y,4.5*(1-p.t/p.life)+1,0,Math.PI*2);ctx.fill();
   }
   ctx.globalAlpha=1;
-  const itemStyle={barrier:['#5bc8ff','B'],'3way':['#ffd76a','3'],option:['#ff9de2','O'],laser:['#8fe388','L']};
+  const itemStyle={barrier:['#5bc8ff','B'],'3way':['#ffd76a','3'],option:['#ff9de2','O'],laser:['#8fe388','L'],speed:['#ff8a5b','S']};
   for(const it of (f.items||[])){
     const st=itemStyle[it.kind];
     ctx.fillStyle=st[0];ctx.beginPath();ctx.arc(it.x,it.y,14,0,Math.PI*2);ctx.fill();
@@ -500,10 +500,11 @@ function loop(t){
     if(pointerX!==null) G.my.shipX+=(pointerX-G.my.shipX)*0.4;
     if(pointerY!==null) G.my.shipY+=(pointerY-G.my.shipY)*0.4;
     if(keys.ArrowLeft||keys.ArrowRight||keys.ArrowUp||keys.ArrowDown){pointerX=null;pointerY=null;}
-    if(keys.ArrowLeft)G.my.shipX-=420*dt;
-    if(keys.ArrowRight)G.my.shipX+=420*dt;
-    if(keys.ArrowUp)G.my.shipY-=420*dt;
-    if(keys.ArrowDown)G.my.shipY+=420*dt;
+    const spd=240+(G.my.speedLv||0)*70;
+    if(keys.ArrowLeft)G.my.shipX-=spd*dt;
+    if(keys.ArrowRight)G.my.shipX+=spd*dt;
+    if(keys.ArrowUp)G.my.shipY-=spd*dt;
+    if(keys.ArrowDown)G.my.shipY+=spd*dt;
     const pad=readPad(); padFire=false;
     if(pad){
       const dz=v=>Math.abs(v)<0.18?0:v;
@@ -511,7 +512,7 @@ function loop(t){
       const btn=i=>pad.buttons[i]&&pad.buttons[i].pressed;
       if(btn(14))px=-1; if(btn(15))px=1; if(btn(12))py=-1; if(btn(13))py=1;
       if(px||py){pointerX=null;pointerY=null;}
-      G.my.shipX+=px*460*dt; G.my.shipY+=py*460*dt;
+      G.my.shipX+=px*spd*dt; G.my.shipY+=py*spd*dt;
       padFire=btn(0)||btn(2)||btn(5)||btn(7);
     }
     G.my.shipX=clamp(G.my.shipX,34,CFG.fieldW-34);
