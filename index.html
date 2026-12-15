@@ -335,6 +335,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
       // 切れた後に取った場合は段階を1から数え直す（撃たずに切れても段階が残らないように）
       else if(it.kind==='laser'){if(now>=(f.laserUntil||0))f.laserLv=0;
         f.laserUntil=now+20000;f.laserLv=Math.min(5,(f.laserLv||0)+1);}
+      else if(it.kind==='speed')f.speedLv=Math.min(5,(f.speedLv||0)+1);
       return false;
     }
     return true;
@@ -413,6 +414,7 @@ function drawField(ctx,f,offsetX,acct,label,img,imgReady){
       ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(f.shipX+ox-4,f.shipY-49,4,0,Math.PI*2);ctx.fill();
     }
   }
+  ctx.restore();
 }
 function snapshot(f){
   return {shipX:Math.round(f.shipX),shipY:Math.round(f.shipY),lives:f.lives,kills:f.kills,hp:f.hp,barrier:!!f.barrier,option:performance.now()<f.optionUntil,opt:f.opt?f.opt.map(o=>[Math.round(o.x),Math.round(o.y)]):null,items:f.items.map(it=>[Math.round(it.x),Math.round(it.y),it.kind]),
@@ -498,9 +500,10 @@ function loop(t){
   const dt=Math.min(0.05,(t-lastT)/1000||0.016); lastT=t;
   const now=performance.now();
   if(G.running&&!G.isSpectator){
-    // 自機移動
-    if(pointerX!==null) G.my.shipX+=(pointerX-G.my.shipX)*0.4;
-    if(pointerY!==null) G.my.shipY+=(pointerY-G.my.shipY)*0.4;
+    // 自機移動（マウス／タッチ追従もスピード段階で速くなる。初期は少し遅め）
+    const ptrK=0.28+(G.my.speedLv||0)*0.06;
+    if(pointerX!==null) G.my.shipX+=(pointerX-G.my.shipX)*ptrK;
+    if(pointerY!==null) G.my.shipY+=(pointerY-G.my.shipY)*ptrK;
     if(keys.ArrowLeft||keys.ArrowRight||keys.ArrowUp||keys.ArrowDown){pointerX=null;pointerY=null;}
     const spd=240+(G.my.speedLv||0)*70;
     if(keys.ArrowLeft)G.my.shipX-=spd*dt;
@@ -543,13 +546,14 @@ function loop(t){
     }
     if(G.mode==='cpu'){
       const cfg=CFG.cpu[G.cpuLevel];
+      const cpuSpd=cfg.speed+(G.enemy.speedLv||0)*70;
       // CPU: 一番下の雑魚を狙う
       let target=null;
       for(const e of G.enemy.enemies) if(!target||e.y>target.y)target=e;
       if(target){
         const tx=target.x+(target.dx||0)+(Math.random()-0.5)*60*(1-cfg.aim);
         const d=tx-G.enemy.shipX;
-        G.enemy.shipX+=clamp(d,-cfg.speed*dt,cfg.speed*dt);
+        G.enemy.shipX+=clamp(d,-cpuSpd*dt,cpuSpd*dt);
       }
       // CPU: 縦にも動く（目標Yを時々変えて上下に移動、敵弾が近いと避ける、アイテムがあれば取りに行く）
       // 一番下の雑魚より上へ行き過ぎると下の雑魚を撃てなくなるので、目標Yの下限をその少し下に置く
@@ -560,16 +564,16 @@ function loop(t){
       for(const b of G.enemy.eBullets){
         if(Math.abs(b.x-G.enemy.shipX)<46&&b.y<G.enemy.shipY&&G.enemy.shipY-b.y<150){
           ty=G.enemy.shipY+(b.x<G.enemy.shipX?130:-130)*0+ (Math.random()<0.5?-140:140);
-          G.enemy.shipX+=clamp((b.x<G.enemy.shipX?1:-1)*cfg.speed*dt,-cfg.speed*dt,cfg.speed*dt);
+          G.enemy.shipX+=clamp((b.x<G.enemy.shipX?1:-1)*cpuSpd*dt,-cpuSpd*dt,cpuSpd*dt);
           break;
         }
       }
       if(G.enemy.items.length){
         const it=G.enemy.items[0];
-        G.enemy.shipX+=clamp(it.x-G.enemy.shipX,-cfg.speed*dt,cfg.speed*dt);
+        G.enemy.shipX+=clamp(it.x-G.enemy.shipX,-cpuSpd*dt,cpuSpd*dt);
         ty=it.y;
       }
-      G.enemy.shipY+=clamp(ty-G.enemy.shipY,-cfg.speed*0.85*dt,cfg.speed*0.85*dt);
+      G.enemy.shipY+=clamp(ty-G.enemy.shipY,-cpuSpd*0.85*dt,cpuSpd*0.85*dt);
       G.enemy.shipX=clamp(G.enemy.shipX,34,CFG.fieldW-34);
       G.enemy.shipY=clamp(G.enemy.shipY,120,CFG.H-36);
       if(now-G.cpuLastFire>cfg.fireMs){G.cpuLastFire=now;
