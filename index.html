@@ -28,7 +28,12 @@
   .hudSide img{width:28px;height:28px;border-radius:50%;background:#334}
   .hudName{max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .lives{color:#ff7b9c;letter-spacing:2px}
-  canvas{width:100%;border:2px solid #3b4a8f;border-radius:12px;background:linear-gradient(#101a3d,#1b2a5e 55%,#101a3d);touch-action:none;display:block}
+  #vpad{display:none;justify-content:space-between;align-items:center;padding:10px 18px;touch-action:none;user-select:none;-webkit-user-select:none}
+@media (pointer:coarse){#vpad{display:flex}}
+#vstick{width:128px;height:128px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid #3b4a8f;position:relative;touch-action:none}
+#vknob{width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,.35);border:2px solid #8fb7ff;position:absolute;left:35px;top:35px;pointer-events:none}
+#vfire{width:104px;height:104px;border-radius:50%;font-size:20px;touch-action:none}
+canvas{width:100%;border:2px solid #3b4a8f;border-radius:12px;background:linear-gradient(#101a3d,#1b2a5e 55%,#101a3d);touch-action:none;display:block}
   #overlay{font-size:18px;font-weight:bold;color:#ffd76a;min-height:26px;margin:8px 0}
   .small{font-size:12px;color:#9ab}
 
@@ -107,6 +112,10 @@
       <div class="hudSide"><span class="lives" id="hudEnemyLives"></span><span class="hudName" id="hudEnemyName">相手</span><img id="hudEnemyIcon" alt=""></div>
     </div>
     <canvas id="cv" width="800" height="600"></canvas>
+    <div id="vpad">
+      <div id="vstick"><div id="vknob"></div></div>
+      <button id="vfire">発射</button>
+    </div>
     <div id="overlay"></div>
     <button id="btnRematch" style="display:none">もう一度対戦</button>
     <button id="btnLeave" class="sub">やめる（メニューへ）</button>
@@ -481,7 +490,7 @@ function readPad(){
   for(const g of gps) if(g&&g.connected) return g;
   return null;
 }
-let pointerY=null,lastTouchX=null,lastTouchY=null,firing=false;
+let pointerY=null,lastTouchX=null,lastTouchY=null,firing=false,vpadX=0,vpadY=0,vfire=false;
 
 function setStatus(t){$('status').textContent=t;}
 function hearts(n){return '♥'.repeat(Math.max(0,n));}
@@ -499,7 +508,7 @@ function startGame(mode){
   G.mode=mode;G.running=true;lastT=0;G.over=false;G.rematchMine=G.rematchTheirs=false;
   G.my=makeField();G.my.lives=G.lives;G.my.lastRow=performance.now();
   G.enemy=makeField();G.enemy.lives=G.lives;G.enemy.lastRow=performance.now();
-  G.enemySnap=null;G.attackBank=0;G.cpuAttackBank=0;pointerX=null;pointerY=null;firing=false;keys={};
+  G.enemySnap=null;G.attackBank=0;G.cpuAttackBank=0;pointerX=null;pointerY=null;firing=false;vpadX=0;vpadY=0;vfire=false;keys={};
   $('menu').style.display='none';$('game').style.display='block';
   $('btnRematch').style.display='none';$('overlay').textContent='';
   if(G.isHost&&G.specConns.length){G.specConns=G.specConns.filter(c=>c.open);
@@ -551,6 +560,7 @@ function loop(t){
     if(keys.ArrowRight)G.my.shipX+=spd*dt;
     if(keys.ArrowUp)G.my.shipY-=spd*dt;
     if(keys.ArrowDown)G.my.shipY+=spd*dt;
+    if(vpadX||vpadY){pointerX=null;pointerY=null;G.my.shipX+=vpadX*spd*dt;G.my.shipY+=vpadY*spd*dt;}
     const pad=readPad(); padFire=false;
     if(pad){
       const dz=v=>Math.abs(v)<0.18?0:v;
@@ -563,7 +573,7 @@ function loop(t){
     }
     G.my.shipX=clamp(G.my.shipX,34,CFG.fieldW-34);
     G.my.shipY=clamp(G.my.shipY,120,CFG.H-36);
-    if((firing||keys[' ']||padFire)&&now-G.lastFire>CFG.fireInterval){
+    if((firing||vfire||keys[' ']||padFire)&&now-G.lastFire>CFG.fireInterval){
       G.lastFire=now;if(now<G.my.laserUntil)playSE('laser');
       fireFrom(G.my,G.my.shipX,G.my.shipY-40,now);
       if(now<G.my.optionUntil)for(const o of G.my.opt)fireFrom(G.my,o.x,o.y-22,now);
@@ -657,6 +667,20 @@ function loop(t){
 }
 
 /* ===== 操作 ===== */
+/* ===== バーチャルコントローラー（スマホ用） ===== */
+(function(){
+  const stick=$('vstick'),knob=$('vknob'),fire=$('vfire');let sid=null;
+  function setKnob(dx,dy){knob.style.left=(35+dx*34)+'px';knob.style.top=(35+dy*34)+'px';}
+  function move(ev){const r=stick.getBoundingClientRect();let dx=(ev.clientX-(r.left+r.width/2))/(r.width/2),dy=(ev.clientY-(r.top+r.height/2))/(r.height/2);
+    const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m;}if(m<0.15){dx=0;dy=0;}vpadX=dx;vpadY=dy;setKnob(dx,dy);}
+  stick.addEventListener('pointerdown',ev=>{sid=ev.pointerId;stick.setPointerCapture(sid);move(ev);ev.preventDefault();});
+  stick.addEventListener('pointermove',ev=>{if(ev.pointerId===sid)move(ev);});
+  const end=ev=>{if(ev.pointerId===sid){sid=null;vpadX=0;vpadY=0;setKnob(0,0);}};
+  stick.addEventListener('pointerup',end);stick.addEventListener('pointercancel',end);
+  fire.addEventListener('pointerdown',ev=>{vfire=true;ev.preventDefault();});
+  const fend=()=>{vfire=false;};
+  fire.addEventListener('pointerup',fend);fire.addEventListener('pointercancel',fend);fire.addEventListener('pointerleave',fend);
+})();
 function canvasPos(ev){
   const r=cv.getBoundingClientRect();
   return {x:(ev.clientX-r.left)/r.width*CFG.W, y:(ev.clientY-r.top)/r.height*CFG.H};
