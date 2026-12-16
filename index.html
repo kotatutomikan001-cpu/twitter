@@ -86,6 +86,12 @@ canvas{width:100%;border:2px solid #3b4a8f;border-radius:12px;background:linear-
         <button id="btnOptImgClear" class="sub" style="flex:1;margin:0">戻す</button>
       </div>
       <img id="optImgPreview" alt="" style="width:48px;height:48px;border-radius:8px;display:none;margin:6px auto">
+      <label>ボスの画像（任意・自動で正方形に切り取ります）</label>
+      <div class="row">
+        <input type="file" id="bossImgFile" accept="image/*" style="flex:2">
+        <button id="btnBossImgClear" class="sub" style="flex:1;margin:0">戻す</button>
+      </div>
+      <img id="bossImgPreview" alt="" style="width:48px;height:48px;border-radius:8px;display:none;margin:6px auto">
       <label>残機数（被弾できる回数）</label>
       <select id="livesSel"><option value="1">1機</option><option value="3" selected>3機</option><option value="5">5機</option></select>
     </div>
@@ -269,9 +275,38 @@ $('btnOptImgClear').onclick=()=>{
 };
 try{const savedOpt=localStorage.getItem('shooting_opt_img');if(savedOpt)setOptImage(savedOpt);}catch(e){}
 
+/* ===== ボスの画像（任意） ===== */
+let bossImg=new Image(), bossImgReady=false, bossImgData=null;
+let peerBossImg=new Image(), peerBossImgReady=false, peerBossImgData=null;
+function setPeerBossImage(dataUrl){peerBossImgReady=false;peerBossImgData=dataUrl||null;if(!dataUrl)return;peerBossImg=new Image();peerBossImg.onload=()=>{peerBossImgReady=true;};peerBossImg.src=dataUrl;}
+function setBossImage(dataUrl){
+  bossImg=new Image();
+  bossImg.onload=()=>{bossImgReady=true;const p=$('bossImgPreview');p.src=dataUrl;p.style.display='block';};
+  bossImg.src=dataUrl; bossImgData=dataUrl;
+  try{localStorage.setItem('shooting_boss_img',dataUrl);}catch(e){}
+  try{if(G.conn&&G.conn.open)send({t:'bossImg',img:dataUrl});}catch(e){}
+}
+$('bossImgFile').addEventListener('change',ev=>{
+  const file=ev.target.files[0]; if(!file)return;
+  const url=URL.createObjectURL(file); const img=new Image();
+  img.onload=()=>{
+    const side=Math.min(img.naturalWidth,img.naturalHeight);
+    const sx=(img.naturalWidth-side)/2, sy=(img.naturalHeight-side)/2;
+    const c=document.createElement('canvas'); c.width=c.height=192;
+    c.getContext('2d').drawImage(img,sx,sy,side,side,0,0,192,192);
+    URL.revokeObjectURL(url); setBossImage(c.toDataURL('image/png'));
+  }; img.src=url;
+});
+$('btnBossImgClear').onclick=()=>{
+  bossImgReady=false;bossImgData=null;$('bossImgPreview').style.display='none';
+  try{if(G.conn&&G.conn.open)send({t:'bossImg',img:null});}catch(e){}$('bossImgFile').value='';
+  try{localStorage.removeItem('shooting_boss_img');}catch(e){}
+};
+try{const savedBoss=localStorage.getItem('shooting_boss_img');if(savedBoss)setBossImage(savedBoss);}catch(e){}
+
 /* ===== フィールド（各プレイヤーの画面） ===== */
 function makeField(){
-  const f={shipX:200,shipY:CFG.shipY,enemies:[],bullets:[],eBullets:[],particles:[],items:[],barrier:false,barrierHp:0,threeWayUntil:0,optionUntil:0,laserUntil:0,laserLv:0,speedLv:0,optCount:0,opt:[],kills:0,lives:3,hp:100,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
+  const f={shipX:200,shipY:CFG.shipY,enemies:[],bullets:[],eBullets:[],particles:[],items:[],barrier:false,barrierHp:0,threeWayUntil:0,optionUntil:0,laserUntil:0,laserLv:0,speedLv:0,optCount:0,opt:[],kills:0,boss:null,nextBossAt:50,lives:3,hp:100,invincibleUntil:0,lastRow:0,swayPhase:Math.random()*6};
   for(let r=0;r<CFG.rows;r++) addRow(f,70+r*52);
   return f;
 }
@@ -305,12 +340,48 @@ function stepField(f,dt,now,isCpu,cpuCfg){
     if(Math.random()<dt*1000/(CFG.enemyFireMs/(1+lv*0.55))/Math.max(1,f.enemies.length/8))
       f.eBullets.push({x:e.x+e.dx,y:e.y+CFG.enemyR,vy:1+lv*0.22,vx:(Math.random()<0.5?0:(Math.random()<0.5?-1:1)*(60+Math.random()*110)*(1+lv*0.15))});
   }
+  // ボス：一定数倒すと出現、激しい扇状攻撃
+  if(!f.boss&&f.kills>=(f.nextBossAt||50)){
+    f.boss={x:200,y:90,hp:90,max:90,t:0,lastShot:0};
+    f.nextBossAt=(f.nextBossAt||50)+50;
+  }
+  if(f.boss){
+    const bo=f.boss; bo.t+=dt;
+    bo.x=200+Math.sin(bo.t*0.9)*130;
+    bo.y=90+Math.sin(bo.t*1.7)*26;
+    if(now-bo.lastShot>650){
+      bo.lastShot=now;
+      for(let i=-2;i<=2;i++)f.eBullets.push({x:bo.x,y:bo.y+44,vy:1.15,vx:i*85});
+      const dx=f.shipX-bo.x,dy=f.shipY-bo.y,m=Math.hypot(dx,dy)||1;
+      f.eBullets.push({x:bo.x,y:bo.y+44,vy:dy/m*1.5,vx:dx/m*300});
+    }
+  }
   // 自弾
+  if(f.boss){
+    const bo=f.boss;
+    if(bimgReady){ctx.save();ctx.beginPath();ctx.arc(bo.x,bo.y,48,0,Math.PI*2);ctx.clip();ctx.drawImage(bimg,bo.x-48,bo.y-48,96,96);ctx.restore();}
+    else{ctx.fillStyle='#ff5b5b';ctx.beginPath();ctx.arc(bo.x,bo.y,48,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle='#0b1026';ctx.beginPath();ctx.arc(bo.x-16,bo.y-10,6,0,Math.PI*2);ctx.arc(bo.x+16,bo.y-10,6,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle='#0b1026';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(bo.x-20,bo.y+22);ctx.lineTo(bo.x+20,bo.y+22);ctx.stroke();}
+    ctx.strokeStyle='#ffd76a';ctx.lineWidth=3;ctx.beginPath();ctx.arc(bo.x,bo.y,48,0,Math.PI*2);ctx.stroke();
+    ctx.fillStyle='rgba(5,8,28,.85)';ctx.fillRect(bo.x-50,bo.y-62,100,10);
+    ctx.fillStyle='#ff5b5b';ctx.fillRect(bo.x-48,bo.y-60,96*Math.max(0,bo.hp/bo.max),6);
+    ctx.fillStyle='#fff';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText('BOSS',bo.x,bo.y-68);
+  }
   for(const b of f.bullets){b.y-=CFG.bulletSpeed*dt;b.x+=(b.vx||0)*dt;}
   // レーザーは見た目の長さ（段階で最大204px）ぶん、画面上へ抜け切るまで残す
   const bulletAlive=b=>b.y>-(b.laser?34+(b.laserLv||b.laser)*34:0)-10;
   f.bullets=f.bullets.filter(bulletAlive);
   for(const b of f.bullets){
+    if(f.boss){
+      const bo=f.boss,dx=b.x-bo.x;
+      let dy; if(b.laser){const len=34+(b.laserLv||b.laser)*34;dy=bo.y<b.y-len?(b.y-len)-bo.y:(bo.y>b.y+6?bo.y-(b.y+6):0);}else dy=b.y-bo.y;
+      if(dx*dx+dy*dy<52*52){bo.hp-=b.laser?2:1;if(!b.laser)b.y=-999;
+        if(bo.hp<=0){f.boss=null;f.nextBossAt=f.kills+50;killed+=10;
+          for(let i=0;i<40&&f.particles.length<300;i++){const a=Math.random()*6.28,sp=60+Math.random()*260;
+            f.particles.push({x:bo.x,y:bo.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:0.6+Math.random()*0.4,t:0});}
+          f.items.push({x:bo.x,y:bo.y,kind:'option'});}}
+    }
     for(const e of f.enemies){
       if(e.dead) continue;
       const dx=b.x-(e.x+e.dx);
@@ -398,7 +469,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
   }
   return {killed,hit};
 }
-function drawField(ctx,f,offsetX,acct,label,img,imgReady,oimg,oimgReady){
+function drawField(ctx,f,offsetX,acct,label,img,imgReady,oimg,oimgReady,bimg,bimgReady){
   ctx.save(); ctx.translate(offsetX,0);
   ctx.strokeStyle='#3b4a8f'; ctx.lineWidth=2; ctx.strokeRect(1,1,CFG.fieldW-2,CFG.H-2);
   ctx.fillStyle='rgba(255,255,255,.75)'; ctx.font='bold 15px sans-serif'; ctx.textAlign='left';
@@ -472,13 +543,13 @@ function snapshot(f){
   return {shipX:Math.round(f.shipX),shipY:Math.round(f.shipY),lives:f.lives,kills:f.kills,hp:f.hp,barrier:!!f.barrier,option:performance.now()<f.optionUntil,opt:f.opt?f.opt.map(o=>[Math.round(o.x),Math.round(o.y)]):null,items:f.items.map(it=>[Math.round(it.x),Math.round(it.y),it.kind]),
     enemies:f.enemies.map(e=>[Math.round(e.x+(e.dx||0)),Math.round(e.y),e.attack?1:0]),
     bullets:f.bullets.map(b=>[Math.round(b.x),Math.round(b.y),b.laser?(b.laserLv||b.laser):0]),
-    eBullets:f.eBullets.map(b=>[Math.round(b.x),Math.round(b.y)])};
+    boss:f.boss?[Math.round(f.boss.x),Math.round(f.boss.y),f.boss.hp,f.boss.max]:null,eBullets:f.eBullets.map(b=>[Math.round(b.x),Math.round(b.y)])};
 }
 function fieldFromSnapshot(s){
   return {shipX:s.shipX,shipY:s.shipY==null?CFG.shipY:s.shipY,lives:s.lives,kills:s.kills,hp:s.hp==null?100:s.hp,invincibleUntil:0,particles:[],items:(s.items||[]).map(a=>({x:a[0],y:a[1],kind:a[2]})),barrier:!!s.barrier,optionUntil:s.option?performance.now()+1000:0,opt:s.opt?s.opt.map(a=>({x:a[0],y:a[1],vx:0,vy:0})):[{x:s.shipX-52,y:s.shipY+6,vx:0,vy:0},{x:s.shipX+52,y:s.shipY+6,vx:0,vy:0}],threeWayUntil:0,
     enemies:s.enemies.map(a=>({x:a[0],y:a[1],dx:0,attack:!!a[2]})),
     bullets:s.bullets.map(a=>({x:a[0],y:a[1],laser:a[2]||0,laserLv:a[2]||0})),
-    eBullets:s.eBullets.map(a=>({x:a[0],y:a[1]}))};
+    boss:s.boss?{x:s.boss[0],y:s.boss[1],hp:s.boss[2],max:s.boss[3]}:null,eBullets:s.eBullets.map(a=>({x:a[0],y:a[1]}))};
 }
 
 /* ===== ゲーム状態 ===== */
@@ -661,9 +732,9 @@ function loop(t){
     if(G.specLeft)drawField(ctx,fieldFromSnapshot(G.specLeft),0,G.myAcct,'観戦中',specImgL,specImgLReady);
     if(G.specRight)drawField(ctx,fieldFromSnapshot(G.specRight),CFG.fieldW,G.enemyAcct,'観戦中',specImgR,specImgRReady);
   }else{
-    drawField(ctx,G.my,0,G.myAcct,'自分の画面',enemyImg,enemyImgReady,optImg,optImgReady);
+    drawField(ctx,G.my,0,G.myAcct,'自分の画面',enemyImg,enemyImgReady,optImg,optImgReady,bossImg,bossImgReady);
     const ef=G.mode==='online'&&G.enemySnap?fieldFromSnapshot(G.enemySnap):G.enemy;
-    drawField(ctx,ef,CFG.fieldW,G.enemyAcct,'相手の画面',G.mode==='online'?peerEnemyImg:enemyImg,G.mode==='online'?peerEnemyImgReady:enemyImgReady,G.mode==='online'?peerOptImg:optImg,G.mode==='online'?peerOptImgReady:optImgReady);
+    drawField(ctx,ef,CFG.fieldW,G.enemyAcct,'相手の画面',G.mode==='online'?peerEnemyImg:enemyImg,G.mode==='online'?peerEnemyImgReady:enemyImgReady,G.mode==='online'?peerOptImg:optImg,G.mode==='online'?peerOptImgReady:optImgReady,G.mode==='online'?peerBossImg:bossImg,G.mode==='online'?peerBossImgReady:bossImgReady);
   }
   if(G.running)requestAnimationFrame(loop);else loopActive=false;
 }
@@ -758,7 +829,7 @@ function setupConn(conn){
   }
   G.conn=conn;
   conn.on('open',()=>{
-    send({t:'hello',acct:G.myAcct,lives:G.lives,img:enemyImgData,oimg:optImgData});
+    send({t:'hello',acct:G.myAcct,lives:G.lives,img:enemyImgData,oimg:optImgData,bimg:bossImgData});
     setStatus('接続しました。相手を待っています…');
   });
   conn.on('data',d=>{
@@ -771,11 +842,12 @@ function setupConn(conn){
         if('rimg' in d){if(d.rimg){specImgR=new Image();specImgR.onload=()=>specImgRReady=true;specImgR.src=d.rimg;}else specImgRReady=false;}
         updateHud();}
     }else if(d.t==='hello'){
-      G.enemyAcct=d.acct; setPeerEnemyImage(d.img||null); setPeerOptImage(d.oimg||null);
+      G.enemyAcct=d.acct; setPeerEnemyImage(d.img||null); setPeerOptImage(d.oimg||null); setPeerBossImage(d.bimg||null);
       if(!G.isHost)G.lives=d.lives;
       startGame('online');
     }else if(d.t==='enemyImg'){setPeerEnemyImage(d.img||null);}
     else if(d.t==='optImg'){setPeerOptImage(d.img||null);}
+    else if(d.t==='bossImg'){setPeerBossImage(d.img||null);}
     else if(d.t==='snap'){G.enemySnap=d.s;updateHud();}
     else if(d.t==='attack'){if(G.my)addAttackEnemies(G.my,d.n||CFG.attackCount);}
     else if(d.t==='result'){endGame(!!d.win);}
