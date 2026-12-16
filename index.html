@@ -982,7 +982,9 @@ $('btnBgm').onclick=()=>{
 
 
 /* ===== 効果音 ===== */
+let lastSE={};
 function playSE(kind){
+  const n=performance.now();if(lastSE[kind]&&n-lastSE[kind]<110)return;lastSE[kind]=n;
   BGM.ensure(); if(!BGM.ctx)return;
   const ctx=BGM.ctx,t=ctx.currentTime;
   if(kind==='laser'){
