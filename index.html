@@ -342,7 +342,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
   }
   // ボス：一定数倒すと出現、激しい扇状攻撃
   if(!f.boss&&f.kills>=(f.nextBossAt||50)){
-    f.boss={x:200,y:90,hp:90,max:90,t:0,lastShot:0};
+    f.boss={x:200,y:90,hp:320,max:320,t:0,lastShot:0};
     f.nextBossAt=(f.nextBossAt||50)+50;
   }
   if(f.boss){
@@ -364,7 +364,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
     if(f.boss){
       const bo=f.boss,dx=b.x-bo.x;
       let dy; if(b.laser){const len=34+(b.laserLv||b.laser)*34;dy=bo.y<b.y-len?(b.y-len)-bo.y:(bo.y>b.y+6?bo.y-(b.y+6):0);}else dy=b.y-bo.y;
-      if(dx*dx+dy*dy<52*52){bo.hp-=b.laser?2:1;if(!b.laser)b.y=-999;
+      if(dx*dx+dy*dy<52*52){bo.hp-=1;if(!b.laser)b.y=-999;
         if(bo.hp<=0){f.boss=null;f.nextBossAt=f.kills+50;killed+=10;
           for(let i=0;i<40&&f.particles.length<300;i++){const a=Math.random()*6.28,sp=60+Math.random()*260;
             f.particles.push({x:bo.x,y:bo.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:0.6+Math.random()*0.4,t:0});}
