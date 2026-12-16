@@ -297,11 +297,13 @@ function stepField(f,dt,now,isCpu,cpuCfg){
       o.x+=(tp.x-o.x)*Math.min(1,dt*18); o.y+=(tp.y-o.y)*Math.min(1,dt*18);}
   }
   const sway=Math.sin(now/1000*CFG.swaySpeed+f.swayPhase)*CFG.swayAmp;
-  for(const e of f.enemies){ e.y+=CFG.descend*dt; e.dx=sway; }
+  // 時間経過で敵の攻撃がパワーアップ（両者共通・最大3段階ぶん）
+  const lv=Math.min(3,Math.max(0,(now-(G.startAt||now))/45000));
+  for(const e of f.enemies){ e.y+=CFG.descend*(1+lv*0.35)*dt; e.dx=sway; }
   // 雑魚の発射
   for(const e of f.enemies){
-    if(Math.random()<dt*1000/CFG.enemyFireMs/Math.max(1,f.enemies.length/8))
-      f.eBullets.push({x:e.x+e.dx,y:e.y+CFG.enemyR,vx:(Math.random()<0.5?0:(Math.random()<0.5?-1:1)*(60+Math.random()*110))});
+    if(Math.random()<dt*1000/(CFG.enemyFireMs/(1+lv*0.55))/Math.max(1,f.enemies.length/8))
+      f.eBullets.push({x:e.x+e.dx,y:e.y+CFG.enemyR,vy:1+lv*0.22,vx:(Math.random()<0.5?0:(Math.random()<0.5?-1:1)*(60+Math.random()*110)*(1+lv*0.15))});
   }
   // 自弾
   for(const b of f.bullets){b.y-=CFG.bulletSpeed*dt;b.x+=(b.vx||0)*dt;}
@@ -333,7 +335,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
   f.bullets=f.bullets.filter(bulletAlive);
   // 敵弾
   for(const b of f.eBullets){
-    b.y+=CFG.enemyBulletSpeed*dt;
+    b.y+=CFG.enemyBulletSpeed*(b.vy||1)*dt;
     b.x+=(b.vx||0)*dt;
   }
   f.eBullets=f.eBullets.filter(b=>b.y<CFG.H+10&&b.x>-10&&b.x<CFG.fieldW+10);
@@ -505,7 +507,7 @@ function updateHud(){
 }
 function startGame(mode){
   if(mode==='cpu')G.isSpectator=false;
-  G.mode=mode;G.running=true;lastT=0;G.over=false;G.rematchMine=G.rematchTheirs=false;
+  G.mode=mode;G.running=true;lastT=0;G.over=false;G.startAt=performance.now();G.rematchMine=G.rematchTheirs=false;
   G.my=makeField();G.my.lives=G.lives;G.my.lastRow=performance.now();
   G.enemy=makeField();G.enemy.lives=G.lives;G.enemy.lastRow=performance.now();
   G.enemySnap=null;G.attackBank=0;G.cpuAttackBank=0;pointerX=null;pointerY=null;firing=false;vpadX=0;vpadY=0;vfire=false;keys={};
