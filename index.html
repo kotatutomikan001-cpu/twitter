@@ -562,7 +562,7 @@ function loop(t){
     if(keys.ArrowRight)G.my.shipX+=spd*dt;
     if(keys.ArrowUp)G.my.shipY-=spd*dt;
     if(keys.ArrowDown)G.my.shipY+=spd*dt;
-    if(vpadX||vpadY){pointerX=null;pointerY=null;G.my.shipX+=vpadX*spd*dt;G.my.shipY+=vpadY*spd*dt;}
+    if(vpadX||vpadY){pointerX=null;pointerY=null;G.my.shipX+=vpadX*spd*1.7*dt;G.my.shipY+=vpadY*spd*1.7*dt;}
     const pad=readPad(); padFire=false;
     if(pad){
       const dz=v=>Math.abs(v)<0.18?0:v;
@@ -674,7 +674,7 @@ function loop(t){
   const stick=$('vstick'),knob=$('vknob'),fire=$('vfire');let sid=null;
   function setKnob(dx,dy){knob.style.left=(35+dx*34)+'px';knob.style.top=(35+dy*34)+'px';}
   function move(ev){const r=stick.getBoundingClientRect();let dx=(ev.clientX-(r.left+r.width/2))/(r.width/2),dy=(ev.clientY-(r.top+r.height/2))/(r.height/2);
-    const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m;}if(m<0.15){dx=0;dy=0;}vpadX=dx;vpadY=dy;setKnob(dx,dy);}
+    const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m;}if(m<0.07){dx=0;dy=0;}vpadX=dx;vpadY=dy;setKnob(dx,dy);}
   stick.addEventListener('pointerdown',ev=>{sid=ev.pointerId;stick.setPointerCapture(sid);move(ev);ev.preventDefault();});
   stick.addEventListener('pointermove',ev=>{if(ev.pointerId===sid)move(ev);});
   const end=ev=>{if(ev.pointerId===sid){sid=null;vpadX=0;vpadY=0;setKnob(0,0);}};
