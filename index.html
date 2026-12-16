@@ -409,7 +409,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
     b.y+=CFG.enemyBulletSpeed*(b.vy||1)*dt;
     b.x+=(b.vx||0)*dt;
   }
-  f.eBullets=f.eBullets.filter(b=>b.y<CFG.H+10&&b.x>-10&&b.x<CFG.fieldW+10);
+  f.eBullets=f.eBullets.filter(b=>b.y<CFG.H+10&&b.y>-20&&b.x>-10&&b.x<CFG.fieldW+10);if(f.eBullets.length>260)f.eBullets.splice(0,f.eBullets.length-260);
   if(f.barrier){
     for(const b of f.eBullets){
       for(const ox of [-27,27]){
@@ -437,7 +437,7 @@ function stepField(f,dt,now,isCpu,cpuCfg){
     }
   }
   f.enemies=f.enemies.filter(e=>!e.dead);
-  f.eBullets=f.eBullets.filter(b=>b.y<CFG.H+10&&b.x>-10&&b.x<CFG.fieldW+10);
+  f.eBullets=f.eBullets.filter(b=>b.y<CFG.H+10&&b.y>-20&&b.x>-10&&b.x<CFG.fieldW+10);if(f.eBullets.length>260)f.eBullets.splice(0,f.eBullets.length-260);
   for(const it of f.items) it.y+=130*dt;
   f.items=f.items.filter(it=>{
     if(it.y>CFG.H+20)return false;
@@ -619,7 +619,8 @@ function fireFrom(f,x,y,now){
 let lastT=0,loopActive=false;
 function startLoop(){if(loopActive)return;loopActive=true;requestAnimationFrame(loop);}
 function loop(t){
-  if(!G.running&&!G.over)return;
+  if(!G.running&&!G.over){loopActive=false;return;}
+  if(G.running)requestAnimationFrame(loop);
   const dt=Math.min(0.05,(t-lastT)/1000||0.016); lastT=t;
   const now=performance.now();
   if(G.running&&!G.isSpectator){
@@ -736,7 +737,7 @@ function loop(t){
     const ef=G.mode==='online'&&G.enemySnap?fieldFromSnapshot(G.enemySnap):G.enemy;
     drawField(ctx,ef,CFG.fieldW,G.enemyAcct,'相手の画面',G.mode==='online'?peerEnemyImg:enemyImg,G.mode==='online'?peerEnemyImgReady:enemyImgReady,G.mode==='online'?peerOptImg:optImg,G.mode==='online'?peerOptImgReady:optImgReady,G.mode==='online'?peerBossImg:bossImg,G.mode==='online'?peerBossImgReady:bossImgReady);
   }
-  if(G.running)requestAnimationFrame(loop);else loopActive=false;
+  if(!G.running)loopActive=false;
 }
 
 /* ===== 操作 ===== */
