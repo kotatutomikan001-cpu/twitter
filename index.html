@@ -778,7 +778,7 @@ function setupConn(conn){
     else if(d.t==='optImg'){setPeerOptImage(d.img||null);}
     else if(d.t==='snap'){G.enemySnap=d.s;updateHud();}
     else if(d.t==='attack'){if(G.my)addAttackEnemies(G.my,d.n||CFG.attackCount);}
-    else if(d.t==='result'){endGame(!d.win);}
+    else if(d.t==='result'){endGame(!!d.win);}
     else if(d.t==='rematch'){
       G.rematchTheirs=true;
       if(G.rematchMine){send({t:'start'});startGame('online');}
